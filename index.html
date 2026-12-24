@@ -104,6 +104,10 @@ input.txt{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1.5px solid var
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;font-weight:600;max-width:90vw;z-index:20;transition:opacity .2s}
 .toast[hidden]{display:block;opacity:0;pointer-events:none}
 @media (orientation:landscape) and (max-height:560px){.mapwrap,.mapwrap.big{position:fixed;inset:0;z-index:15;max-height:none;margin:0;padding:0;background:var(--sea)}.zoom{position:fixed;top:8px;right:8px;z-index:16;margin:0}}
+#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:40}
+.sheet.full{align-items:center;padding:14px}.sheet.full .inner{border-radius:12px;max-height:94%}.sheet.full.won .inner{border-top:6px solid #E8B93C}.sheet.full .over{margin-top:0}.sheet.full .banner{font-size:3.2rem;line-height:1.1}
+.br.law{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}.br.law .btn{flex:none}
+.ostat{display:flex;justify-content:space-between;gap:10px;align-items:baseline;border-bottom:1px solid var(--line);padding:7px 0}.ostat b{text-align:right}.ostat.big{flex-wrap:wrap}.ostat.big p{flex-basis:100%;margin:0}.ostat.big[style]{padding-left:8px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -112,7 +116,7 @@ input.txt{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1.5px solid var
 <div class="toast" id="toast" hidden></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, signInAnonymously, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc as fdoc, getDoc, setDoc, updateDoc, onSnapshot, deleteField, runTransaction, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ===== FIREBASE CONFIG (same project as Deep Salvo) ===== */
@@ -330,8 +334,8 @@ const maxTax=n=>n.gov==="dic"?70:50;
 function leader(S){let best=null,bc=-1;for(const n of alive(S)){const c=owned(S,n).length;if(c>bc){bc=c;best=n}}return best}
 
 /* seats: [{nat, human:uid|null, diff, pers}]  picks: {nat: regionId} */
-function newState(seats,picks,opts){if(opts?.lightning)opts={...opts,politics:false,nukes:false};
-  const S={alliances:[],nextAlliance:1,joins:[],opts:opts||{},turn:1,regions:{},nations:{},rel:{},offers:[],log:[],hold:{},winner:null,over:false,nextOffer:1,caps:seats.map(s=>NAT[s.nat].home)};
+function newState(seats,picks,opts){if(opts?.lightning)opts={...opts,politics:false,nukes:false};else opts={...(opts||{}),five:true};
+  const S={stats:{},alliances:[],nextAlliance:1,joins:[],opts:opts||{},turn:1,regions:{},nations:{},rel:{},offers:[],log:[],hold:{},winner:null,over:false,nextOffer:1,caps:seats.map(s=>NAT[s.nat].home)};
   const homes=opts?.big?worldInstall(opts.seed,opts.wn).homes:HOMES;
   for(const k of opts?.big?WORLD.keys:opts?.grande?GRANDE_REG:[...BASE_REG,...extrasFor(seats.length)])S.regions[k]={owner:null,troops:homes.includes(k)?NEUTRAL_CAP_DEF:NEUTRAL_DEF,def:0,pop:REG[k].pop,infra:0};setMap(S);
   for(const s of seats){const N=NAT[s.nat],T=TIER[N.tier];
@@ -371,7 +375,32 @@ function visible(S,me){const v=new Set(),full=new Set();const n=S.nations[me];if
 function income(S,id){const n=S.nations[id];let inc=0;
   for(const r of owned(S,id)){const g=S.regions[r];inc+=g.pop*n.tax/100*0.1*(1+0.15*g.infra)}
   let trade=0;if(!(n.tradeBlock>S.turn)&&!blockaded(S,id))for(const o of alive(S))if(o!==id&&rel(S,id,o)?.trade)trade+=n.gov==="dem"?0.15:0.10;for(const o of alive(S))if(allied(S,id,o))trade+=0.05;
-  if(trialOn(S)){if(hasLaw(S,id,"freetrade"))trade*=1.5;if(hasLaw(S,id,"embargo")||alive(S).some(o=>atWar(S,id,o)&&hasLaw(S,o,"embargo")))trade*=0.5;if(hasLaw(S,id,"martial"))inc*=0.8}inc*=1+trade;if(n.unrest>50)inc*=1-(n.unrest-50)/100;return Math.max(0,inc)*(S.opts?.lightning?LT_INC:1)}
+  if(embargoers(S,id).length)trade*=0.5;if(fiveOn(S)){if(hasLaw(S,id,"freetrade"))trade*=1.5;if(hasLaw(S,id,"embargo")||alive(S).some(o=>atWar(S,id,o)&&hasLaw(S,o,"embargo")))trade*=0.5;if(hasLaw(S,id,"martial"))inc*=0.8}inc*=1+trade;if(n.unrest>50)inc*=1-(n.unrest-50)/100;return Math.max(0,inc)*(S.opts?.lightning?LT_INC:1)}
+/* embargoes: each nation can hold one, stored on the nation that imposed it */
+const embOn=S=>!S?.opts?.lightning;
+const embargoers=(S,id)=>embOn(S)?alive(S).filter(x=>x!==id&&S.nations[x].emb===id):[];
+const embPair=(S,a,b)=>embOn(S)&&!!((S.nations[a]?.alive&&S.nations[a].emb===b)||(S.nations[b]?.alive&&S.nations[b].emb===a));
+const noTrade=(S,a,b)=>sanctionPair(S,a,b)||embPair(S,a,b);
+const canEmbargo=(S,a,b)=>embOn(S)&&a!==b&&!!S.nations[a]?.alive&&!!S.nations[b]?.alive&&!S.nations[a].rogue&&!S.nations[b].rogue&&!!rel(S,a,b)&&rel(S,a,b).level!==2;
+function setEmbargo(S,a,b){const n=S.nations[a];if(!canEmbargo(S,a,b)||n.emb===b)return;if(n.emb)liftEmbargo(S,a);n.emb=b;n.embSince=S.turn;const R=rel(S,a,b);R.trade=false;dropRel(S,a,b,1);
+  S.offers=S.offers.filter(o=>!(o.kind==="trade"&&embPair(S,o.from,o.to)));
+  if(n.bloc)contrib(S,a,n.bloc.seats?.eco,"emb");log(S,"all",`${NAT[a].name} placed a trade embargo on ${NAT[b].name}.`)}
+function liftEmbargo(S,a){const n=S.nations[a],b=n.emb;if(!b)return;n.emb=null;log(S,"all",`${NAT[a].name} lifted its trade embargo on ${NAT[b]?.name||"a fallen nation"}.`)}
+/* follow targets into blocs, drop embargoes on allies and the fallen, and keep embargoed pairs from trading */
+function embargoTidy(S){for(const a of alive(S)){const n=S.nations[a];if(!n.emb)continue;let b=n.emb;if(!S.nations[b]?.alive)b=S.nations[b]?.inBloc||null;
+    if(!b||b===a||!S.nations[b]?.alive||n.bloc?.members?.includes(b)){n.emb=null;continue}n.emb=b;if(allied(S,a,b)){liftEmbargo(S,a);continue}const R=rel(S,a,b);if(R)R.trade=false}}
+function botEmbargo(S,id){const n=S.nations[id];if(!embOn(S))return [];
+  if(n.emb){const R=rel(S,id,n.emb);return chance(!R||R.level>=0?0.3:R.level===-1?0.12:0.02)?[{t:"dip",kind:"liftEmbargo",target:n.emb}]:[]}
+  if(S.turn<4)return [];const sum=t=>alive(S).reduce((k,x)=>k+(x!==t&&rel(S,t,x)?.trade?1:0),0);
+  const c=alive(S).filter(x=>canEmbargo(S,id,x)&&(atWar(S,id,x)||hasGrievance(S,id,x)||rel(S,id,x).level===-1)&&!rel(S,id,x).trade).map(x=>[x,sum(x)+(atWar(S,id,x)?2:0)]).filter(x=>x[1]>0).sort((x,y)=>y[1]-x[1]);
+  return c.length&&chance(atWar(S,id,c[0][0])?0.1:0.04)?[{t:"dip",kind:"embargo",target:c[0][0]}]:[]}
+/* running totals for the end screen */
+function stat(S,id){if(!S.stats){S.stats={};S.statsFrom=S.turn}return S.stats[id]=S.stats[id]||{took:0,lost:0,wars:0,spyN:0,spyOk:0,battle:null,from:{}}}
+function statTook(S,by,old){if(by&&!isRogue(S,by)){const a=stat(S,by);a.took++;if(old)a.from[old]=(a.from[old]||0)+1}if(old)stat(S,old).lost++}
+function statBattle(S,id,n,region,won,vs){const a=stat(S,id);if(!a.battle||n>a.battle.n)a.battle={n,region,won,turn:S.turn,vs:vs?NAT[vs].name:"neutral defenders"}}
+function statMerge(S,to,from){const a=stat(S,to),b=S.stats[from];if(!b)return;for(const k of ["took","lost","wars","spyN","spyOk"])a[k]+=b[k];if(b.battle&&(!a.battle||b.battle.n>a.battle.n))a.battle=b.battle;for(const k in b.from)a.from[k]=(a.from[k]||0)+b.from[k]}
+/* what each member has done for its bloc */
+function contrib(S,bid,m,k,v=1){const B=S.nations[bid]?.bloc;if(!B||!m||!B.members.includes(m))return;B.did=B.did||{};const d=B.did[m]=B.did[m]||{};d[k]=(d[k]||0)+v}
 function blockaded(S,id){if(!milOn(S))return null;const my=S.nations[id]?.mil?.navy||0;return alive(S).find(o=>o!==id&&atWar(S,id,o)&&(S.nations[o].mil?.navy||0)>my)||null}
 const SEASET=new Set([...SEA,...XSEA,...GSEA].flatMap(([a,b])=>[a+"|"+b,b+"|"+a]));const isSea=(a,b)=>SEASET.has(a+"|"+b);
 const LANDSET=new Set([...LAND,...XLAND,...GLAND].flatMap(([a,b])=>[a+"|"+b,b+"|"+a]));
@@ -456,7 +485,7 @@ function reviewWars(S,id,why,auto){const n=S.nations[id];n.newGov=nextPolicy(S.t
 function casualty(S,id,k){const n=S.nations[id];if(n&&k>0)n.casT=(n.casT||0)+k}
 function spend(S,id,amt){const n=S.nations[id];if(n.cash<amt)return false;n.cash-=amt;return true}
 
-function regionCaptured(S,r,newOwner){S.lastCapture=S.turn;const g=S.regions[r],old=g.owner;g.def=0;g.owner=newOwner;g.taken=S.turn;if(old&&old!==newOwner)g.prevOwner=old;if(old&&S.nations[old].pr)S.nations[old].pr.lost++;if(newOwner&&S.nations[newOwner].pr)S.nations[newOwner].pr.won++;if(old&&S.nations[old].climPush)S.nations[old].climPush.dic+=4;
+function regionCaptured(S,r,newOwner){S.lastCapture=S.turn;const g=S.regions[r],old=g.owner;g.def=0;g.owner=newOwner;g.taken=S.turn;if(old!==newOwner){statTook(S,newOwner,old);if(newOwner&&S.nations[newOwner]?.bloc)contrib(S,newOwner,S.nations[newOwner].bloc.seats?.mil,"took")}if(old&&old!==newOwner)g.prevOwner=old;if(old&&S.nations[old].pr)S.nations[old].pr.lost++;if(newOwner&&S.nations[newOwner].pr)S.nations[newOwner].pr.won++;if(old&&S.nations[old].climPush)S.nations[old].climPush.dic+=4;
   if(old){const on=S.nations[old];on.lostThisTurn++;on.termLosses++;if(!on.rogue)on.unrest=clamp(on.unrest+5,0,100);
     if(on.capital===r){on.capital=null;on.lostSince=S.turn;log(S,old,`Your capital ${REG[r].n} has fallen. Choose a new capital. You have 5 turns to retake ${REG[NAT[old].home].n}.`)}}
   if(newOwner&&S.nations[newOwner]?.bloc)g.cr=S.nations[newOwner].bloc.seats?.mil||S.nations[newOwner].bloc.members[0];
@@ -466,7 +495,7 @@ function regionCaptured(S,r,newOwner){S.lastCapture=S.turn;const g=S.regions[r],
     g.pop-=move-left;
     if(r===NAT[newOwner].home&&nn.capital!==r){nn.capital=r;nn.lostSince=null;log(S,newOwner,`You retook your home capital ${REG[r].n}.`)}}}
 
-function eliminate(S,id,why){const n=S.nations[id];if(!n.alive)return;n.alive=false;if(n.coup){n.coup=null;endEmergency(S,id)}for(const r of owned(S,id)){S.regions[r].owner=null;S.regions[r].def=0}
+function eliminate(S,id,why){const n=S.nations[id];if(!n.alive)return;for(const x of alive(S))if(x!==id&&atWar(S,x,id)&&S.stats?.[x]?.from?.[id])stat(S,x).wars++;n.alive=false;if(n.coup){n.coup=null;endEmergency(S,id)}for(const r of owned(S,id)){S.regions[r].owner=null;S.regions[r].def=0}
   S.offers=S.offers.filter(o=>o.from!==id&&o.to!==id);log(S,"all",`${NAT[id].name} has been eliminated${why?" ("+why+")":""}.`)}
 
 function breakAway(S,id,why){const cands=owned(S,id).filter(r=>r!==S.nations[id].capital);if(!cands.length)return;independence(S,id,[pick(cands)],why)}
@@ -501,7 +530,7 @@ function independence(S,id,regs,why){regs=regs.filter(r=>S.regions[r]?.owner===i
     cash:T.cash,unrest:20,support:{dem:0,mon:0,dic:0},maxTurns:0,forced:0,capital:cap,lostSince:null,alive:true,intel:{},rigged:false,
     termWins:0,termLosses:0,propTerm:0,infraFund:0,defFocus:null,rep:0,homeRegions:[...regs],lostThisTurn:0,capAttacked:false,brk:{name,home:cap,color:pickColor(S),from:id,turn:S.turn}};
   for(const x of Object.keys(S.nations))if(x!==bid)S.rel[pk(bid,x)]=x===id?{level:-1,prog:0,quiet:0,truce:BRK_SAFE+1,trade:false,allySince:null}:{level:0,prog:0,quiet:0,truce:0,trade:false,allySince:null};
-  for(const r of regs){const g=S.regions[r];g.owner=bid;g.def=0;g.troops=(r===cap?NEUTRAL_CAP_DEF:NEUTRAL_DEF)+(r===cap?BRK_BURST_CAP:BRK_BURST);g.guest=null;g.taken=S.turn}
+  stat(S,id).lost+=regs.length;for(const r of regs){const g=S.regions[r];g.owner=bid;g.def=0;g.troops=(r===cap?NEUTRAL_CAP_DEF:NEUTRAL_DEF)+(r===cap?BRK_BURST_CAP:BRK_BURST);g.guest=null;g.taken=S.turn}
   setMap(S);const n=S.nations[bid];if(pol(S)){initPolitics(n);makeDemand(S,bid)}if(nukes(S))nk(n);botPolicy(S,bid);
   log(S,"all",`${regs.map(r=>REG[r].n).join(", ")} broke away from ${NAT[id].name} (${why}) and formed a new nation, ${name}, a ${GOVN[gov]}. A wave of volunteers joined its army. ${NAT[id].name} can't attack it for ${BRK_SAFE} turns.`);return bid}
 
@@ -514,9 +543,9 @@ function spyCaught(S,from,to,mission){const R=rel(S,from,to),verb=MISSION_VERB[m
   if(R.level===1){summon(S,to,from,"a spy scandal");return}
   if(S.nations[to].human){offer(S,from,to,"spyCaught",{mission})}
   else{const ok=strength(S,to)>strength(S,from)*1.1&&S.turn>=cf(S)&&chance(0.5);if(ok)declareWar(S,to,from,"spy caught",true);else summon(S,to,from,"a spy scandal")}}
-function runSpy(S,from,o){if(o.mission==="distrust"&&o.alliance){const g=(S.alliances||[]).find(k=>k.id===o.alliance);if(!g||g.members.includes(from))return;o.target=pick(g.members.filter(m=>S.nations[m]?.alive))||o.target}const n=S.nations[from],t=S.nations[o.target];if(!t||!t.alive||o.target===from)return;if(!spend(S,from,COST.spy))return;
+function runSpy(S,from,o){if(o.mission==="distrust"&&o.alliance){const g=(S.alliances||[]).find(k=>k.id===o.alliance);if(!g||g.members.includes(from))return;o.target=pick(g.members.filter(m=>S.nations[m]?.alive))||o.target}const n=S.nations[from],t=S.nations[o.target];if(!t||!t.alive||o.target===from)return;if(!spend(S,from,COST.spy))return;stat(S,from).spyN++;
   if(!chance(spyOdds(S,o.target))){if(chance(1/3))spyCaught(S,from,o.target,o.mission);else log(S,from,`${MISSIONS[o.mission]} in ${NAT[o.target].name} failed. Your spy got away.`);return}
-  if(n.bloc)blocCredit(S,from,o._by,1,`your spy pulled off ${MISSION_VERB[o.mission]?"a mission to "+MISSION_VERB[o.mission]:"a mission"} in ${NAT[o.target].name}`);
+  stat(S,from).spyOk++;if(n.bloc)blocCredit(S,from,o._by,1,`your spy pulled off ${MISSION_VERB[o.mission]?"a mission to "+MISSION_VERB[o.mission]:"a mission"} in ${NAT[o.target].name}`);
   if(o.mission==="distrust"){const g=o.alliance?(S.alliances||[]).find(k=>k.id===o.alliance):allianceOf(S,o.target);if(g&&!g.members.includes(from)){dissolveAlliance(S,g,"mutual suspicion");log(S,from,"Your agents sowed enough distrust to break the alliance.")}else log(S,from,`${NAT[o.target].name} has no alliance to break.`);return}
   if(o.mission==="intel"){n.intel[o.target]=S.turn+3;log(S,from,`Intel stolen: you can see all of ${NAT[o.target].name} for 3 turns.`);
     const tN=t.nuke;if(nukes(S)&&tN&&!tN.public&&(tN.progress>0||tN.done)){exposeProgram(S,o.target,"stolen intel from "+NAT[from].name);addGriev(S,o.target,from);log(S,o.target,`${NAT[from].name}'s spies exposed your nuclear program. You can summon their ambassador, and you have grounds for war against them.`)}}
@@ -540,7 +569,7 @@ function termText(o){const p=o.pct||20;return({stopNukes:"they end their nuclear
 function termsFor(o,viewer){if(viewer!==o.to)return termText(o);const p=o.pct||20,r=REG[o.region]?.n||"a region";return({stopNukes:"you end your nuclear program and sign the treaty",none:"no terms",getTribute:`you pay ${p}% of your treasury`,payTribute:`they pay you ${p}% of their treasury`,getRegion:`you cede ${r}`,giveRegion:`they cede ${r} to you`}[o.terms||"none"])}
 function payPct(S,from,to,pct){const amt=Math.max(0,Math.floor(S.nations[from].cash*pct/100));S.nations[from].cash-=amt;S.nations[to].cash+=amt;return amt}
 function cede(S,r,from,to){if(S._defer&&S.regions[r]?.owner===from&&S.nations[from].capital!==r){S._defer.push([r,from,to]);return true}return cedeNow(S,r,from,to)}
-function cedeNow(S,r,from,to){if(S.regions[r]?.owner===from&&S.nations[from].capital!==r){S.regions[r].troops=Math.max(2,S.regions[r].troops);S.regions[r].guest=null;S.regions[r].owner=to;S.regions[r].def=0;log(S,"all",`${NAT[from].name} ceded ${REG[r].n} to ${NAT[to].name}.`);return true}return false}
+function cedeNow(S,r,from,to){if(S.regions[r]?.owner===from&&S.nations[from].capital!==r){S.regions[r].troops=Math.max(2,S.regions[r].troops);S.regions[r].guest=null;S.regions[r].owner=to;S.regions[r].def=0;statTook(S,to,from);log(S,"all",`${NAT[from].name} ceded ${REG[r].n} to ${NAT[to].name}.`);return true}return false}
 function applyOffer(S,o,accept,resp){if(o.kind==="allyName"){answerVote(S,o,accept);return}
   if(accept){const st={trade:"eco",ally:"dip",tribute:"mil",peace:"mil"}[o.kind];if(st)for(const x of o.kind==="trade"||o.kind==="ally"?[o.from,o.to]:[o.from]){const B=S.nations[x]?.bloc;if(B&&S.nations[x].alive)blocCredit(S,x,B.seats?.[st],1,{trade:"a trade deal",ally:"a new alliance",tribute:"tribute agreed",peace:"peace on our terms"}[o.kind])}}
   if(o.kind==="blocForm"||o.kind==="blocInvite"||o.kind==="blocAsk"){blocOfferAnswer(S,o,accept);return}
@@ -558,12 +587,12 @@ function applyOffer(S,o,accept,resp){if(o.kind==="allyName"){answerVote(S,o,acce
   const na=NAT[a].name,nb=NAT[b].name,choice=resp?.choice;
   if(o.kind==="ally"){if(R.level===2&&allianceOf(S,a)&&allianceOf(S,a)===allianceOf(S,b))return;if(accept&&canAlly(R)&&canPair(S,a,b)){const gA=allianceOf(S,a),gB=allianceOf(S,b);if(!gA&&!gB)formAlliance(S,a,b);else if(gA){log(S,"all",`${nb} accepted ${na}'s invitation to ${allyName(S,gA)}. Other members must ratify.`);startJoin(S,gA,b,a)}else{log(S,"all",`${na} asked to join ${allyName(S,gB)}. ${nb} agreed; other members must ratify.`);startJoin(S,gB,a,b)}}else log(S,a,`${nb} declined your alliance${o.why?": "+o.why:""}.`)}
   else if(o.kind==="ratify"){answerJoin(S,o,accept)}
-  else if(o.kind==="trade"){if(R.level<0)return;if(accept&&!sanctionPair(S,a,b)){R.trade=true;log(S,"all",`${na} and ${nb} signed a trade deal.`)}else log(S,a,`${nb} declined your trade deal.`)}
+  else if(o.kind==="trade"){if(R.level<0)return;if(accept&&!noTrade(S,a,b)){R.trade=true;log(S,"all",`${na} and ${nb} signed a trade deal.`)}else log(S,a,`${nb} declined your trade deal.`)}
   else if(o.kind==="peace"){if(R.level!==-2)return;
     if(choice==="counter"){const c=offer(S,b,a,"peace",{terms:resp.terms||"none",pct:resp.pct,region:resp.region});
       log(S,a,`${nb} countered your peace offer: ${termsFor(c,a)}.`);log(S,"all",`${nb} made a counter-offer to ${na}'s peace proposal.`);
       if(!S.nations[a].human){applyOffer(S,c,botPeace(S,c));S.offers=S.offers.filter(x=>x.id!==c.id)}return}
-    if(accept){setLevel(S,a,b,-1);R.truce=3;log(S,"all",`${na} and ${nb} signed a peace treaty.`);{const T=o.terms||"none",pa=S.nations[a].pr,pb=S.nations[b].pr;if(pa&&(T==="payTribute"||T==="giveRegion"))pa.conc++;if(pb&&(T==="getTribute"||T==="getRegion"))pb.conc++}
+    if(accept){{const T0=o.terms||"none",w=T0==="getTribute"||T0==="getRegion"||T0==="stopNukes"?a:T0==="payTribute"||T0==="giveRegion"?b:null;if(w)stat(S,w).wars++}setLevel(S,a,b,-1);R.truce=3;log(S,"all",`${na} and ${nb} signed a peace treaty.`);{const T=o.terms||"none",pa=S.nations[a].pr,pb=S.nations[b].pr;if(pa&&(T==="payTribute"||T==="giveRegion"))pa.conc++;if(pb&&(T==="getTribute"||T==="getRegion"))pb.conc++}
       const T=o.terms||"none",p=o.pct||20;if(T==="stopNukes")stopProgram(S,b,"peace terms with "+na);if(T==="getTribute"){const x=payPct(S,b,a,p);if(x>0)log(S,"all",`${nb} paid ${x} to ${na} under the treaty.`)}if(T==="payTribute"){const x=payPct(S,a,b,p);if(x>0)log(S,"all",`${na} paid ${x} to ${nb} under the treaty.`)}if(T==="getRegion")cede(S,o.region,b,a);if(T==="giveRegion")cede(S,o.region,a,b)}
     else{log(S,a,`${nb} declined your peace offer.`);log(S,"all",`${nb} rejected peace with ${na}.`)}}
   else if(o.kind==="tribute"){const what=o.region?REG[o.region].n:`${o.pct||20}% of its treasury`;addGriev(S,b,a);if(choice==="summon")summon(S,b,a,"an insulting tribute demand");
@@ -622,7 +651,7 @@ function botOrders(S,id){const n=S.nations[id],O=[],L=leader(S),D=n.diff,P=n.per
   for(const o of alive(S)){if(o===id)continue;const R=rel(S,id,o),os=strength(S,o);
     if(R.level===-2&&(my<os*0.8||chance(0.08))&&chance(D==="easy"?0.2:0.35))O.push({t:"dip",kind:"peace",target:o,terms:my>os*1.4?"getTribute":"none"});
     if(canAlly(R)&&!allyVeto(S,o,id)&&D!=="easy"&&canPair(S,id,o)&&chance(S.nations[o].human?0.2:0.12))O.push({t:"dip",kind:"ally",target:o});
-    if(R.level>=0&&!R.trade&&chance((P==="merchant"?0.5:0.15)+(brkNew(S,id)||brkNew(S,o)?0.2:0)))O.push({t:"dip",kind:"trade",target:o});
+    if(R.level>=0&&!R.trade&&!noTrade(S,id,o)&&chance((P==="merchant"?0.5:0.15)+(brkNew(S,id)||brkNew(S,o)?0.2:0)))O.push({t:"dip",kind:"trade",target:o});
     if(R.level>=-1&&R.level<1&&n.cash>40&&(P==="merchant"?chance(0.2):chance(0.05)))O.push({t:"dip",kind:"gift",target:o,amount:Math.min(GIFT_MAX,(R.gw||0)>=5?GIFT_MAX-(R.gw||0):4+rnd(7))});
     if(R.level<2&&R.level>-2&&my>os*1.5&&hasGrievance(S,id,o)&&S.turn>=cf(S)&&chance(0.25)){const d={t:"dip",kind:"tribute",target:o,pct:pick(TRIB_PCTS)};if(hasPublicBomb(S,id)&&chance(0.5))d.threat=true;O.push(d)}}
   if(n.cash>70)O.push({t:"recruit",n:Math.floor((n.cash-40)/COST.troop)});
@@ -654,7 +683,7 @@ function botOrders(S,id){const n=S.nations[id],O=[],L=leader(S),D=n.diff,P=n.per
   for(const r of owned(S,id)){if(used[r])continue;const g=S.regions[r];if(dist[r]===undefined&&g.troops>1){const nx=ADJ[r].filter(a=>S.regions[a].owner===id);if(nx.length)O.push({t:"move",from:r,to:pick(nx),n:g.troops-1});continue}
     if(dist[r]>0&&g.troops>1){const nx=ADJ[r].filter(a=>S.regions[a].owner===id&&dist[a]<dist[r]);if(nx.length)O.push({t:"move",from:r,to:pick(nx),n:g.troops-1})}}
   {const b=owned(S,id).filter(r=>dist[r]===0).sort((x,y)=>(threat(S,id,y)+ADJ[y].filter(a=>!S.regions[a].owner).length*3)-(threat(S,id,x)+ADJ[x].filter(a=>!S.regions[a].owner).length*3))[0];if(b&&(!n.defFocus||S.regions[n.defFocus]?.owner!==id||chance(0.3)))n.defFocus=b;if(!n.defFocus)n.defFocus=n.capital}
-  O.push(...botBlocOrders(S,id));O.unshift(...botMilitary(S,id));O.push(...botMissiles(S,id));if(pol(S))O.push(...botPolitics(S,id));if(nukes(S)){O.push(...botNukes(S,id));O.push(...botNukeDiplo(S,id))}
+  O.push(...botEmbargo(S,id));O.push(...botBlocOrders(S,id));O.unshift(...botMilitary(S,id));O.push(...botMissiles(S,id));if(pol(S))O.push(...botPolitics(S,id));if(nukes(S)){O.push(...botNukes(S,id));O.push(...botNukeDiplo(S,id))}
   const act=O.filter(o=>ACTIONS.includes(o.t)),rest=O.filter(o=>!ACTIONS.includes(o.t));const pri={nukeStrike:-1,attack:0,spy:1,move:2};act.sort((x,y)=>pri[x.t]-pri[y.t]);
   return [...rest,...act.slice(0,ACTION_CAP)]}
 function threat(S,id,r){return ADJ[r].reduce((t,a)=>{const g=S.regions[a];return t+(g.owner&&g.owner!==id&&!allied(S,id,g.owner)?g.troops:0)},0)}
@@ -664,7 +693,7 @@ function resolve(S0,humanOrders){const S=JSON.parse(JSON.stringify(S0));setMap(S
   const ids=alive(S);const orders={};S._defer=[];
   for(const id of ids){const n=S.nations[id];n.lostThisTurn=0;n.casT=0;n.capAttacked=false;let list=n.bloc?blocOrders(S,id,humanOrders):n.human?(humanOrders[id]||[]):botOrders(S,id);let acts=0;const spies={};
     if(n.human&&n.deposed&&isTermEnd(S)&&pol(S)){const reg=botPolitics({...S,nations:{...S.nations,[id]:{...n,deposed:null}}},id).filter(o=>o.kind==="reward"||o.kind==="purge");for(const o of reg){const c=POL_COST[o.kind]||0;if(!c||spend(S,id,c)){if(o.kind==="reward")n.loyalty=clamp(n.loyalty+12,0,100);if(o.kind==="purge"){n.loyalty=clamp(n.loyalty+15,0,100);n.unrest=clamp(n.unrest+8,0,100)}log(S,"all",`${NAT[id].name}'s regime ${o.kind==="reward"?"rewarded its backers":"carried out a purge"}.`)}}}
-    if(trialOn(S)&&n.laws?.length)list=lawFilter(S,id,list);const cap=actCap(S,id);const pk2=polTurnKind(S,n);let pa=0;
+    if(fiveOn(S)&&n.laws?.length)list=lawFilter(S,id,list);const cap=actCap(S,id);const pk2=polTurnKind(S,n);let pa=0;
     list=list.filter(o=>{if(o.t==="resp"&&o.air){if(o.choice!=="accept")return true;acts+=1;return acts<=cap}if(o.t==="pol")return !!pk2&&++pa<=ACTION_CAP;if(pk2&&ACTIONS.includes(o.t))return false;if(!ACTIONS.includes(o.t))return true;if(o.t==="spy"){spies[o.target]=(spies[o.target]||0)+1;if(spies[o.target]>SPY_CAP)return false;if(o._out)return true}acts+=actW(o,S,id);return acts<=cap});orders[id]=list}
   for(const id of ids)for(const o of orders[id]){if(!S.nations[id].alive)break;if(o.t==="surrender"&&alive(S).some(x=>atWar(S,id,x))){eliminate(S,id,"surrendered");log(S,"all",`${NAT[id].name} surrendered. Its land is now neutral.`);if(o.after)S.nations[id].after=o.after}
     if(o.t==="sacrifice")trySacrifice(S,id,o.target,o.after)}
@@ -706,11 +735,13 @@ function resolve(S0,humanOrders){const S=JSON.parse(JSON.stringify(S0));setMap(S
     else if(o.kind==="nukeStop"&&nukes(S)&&knownProgram(S,tg)){const th=o.threat&&R.level<2?nukeThreat(S,id,tg,demandWhat(o)):false;const off=offer(S,id,tg,"nukeStop",{threat:th});addGriev(S,tg,id);
       if(!S.nations[tg].human){applyOffer(S,off,botAnswerStop(S,off));S.offers=S.offers.filter(x=>x.id!==off.id)}else log(S,tg,`${NAT[id].name} demands you stop your nuclear program.`)}
     else if(o.kind==="liftSanctions"&&(S.sanctions?.[id]||[]).includes(tg)){if(S.nations[tg].human){offer(S,id,tg,"liftAsk");log(S,tg,`${NAT[id].name} asked you to lift your sanctions.`)}else if(chance(1/3))leaveSanctions(S,tg,id);else log(S,id,`${NAT[tg].name} refused to lift its sanctions.`)}
+    else if(o.kind==="embargo")setEmbargo(S,id,tg)
+    else if(o.kind==="liftEmbargo"){if(S.nations[id].emb===tg)liftEmbargo(S,id)}
     else if(o.kind==="breakAlly"&&R.level===2){S.nations[id].rep-=1;leaveAlliance(S,id,"left by choice")}
     else if(o.kind==="cancelTrade"&&R.trade){R.trade=false;log(S,"all",`${NAT[id].name} cancelled its trade deal with ${NAT[tg].name}.`)}
     else if(o.kind==="gift"&&o.amount>0){const amt=Math.min(clamp(o.amount|0,1,GIFT_MAX),Math.floor(S.nations[id].cash));if(amt>0&&spend(S,id,hasLaw(S,id,"aid")?Math.ceil(amt*1.5):amt)){S.nations[tg].cash+=amt;const up=giftWill(S,id,tg,hasLaw(S,id,"aid")?amt*2:amt);log(S,tg,`${NAT[id].name} sent you a gift of ${amt}.${up?` Relations improved to ${RELN[R.level]}.`:""}`);log(S,id,`Gift of ${amt} delivered to ${NAT[tg].name}.${up?` Relations improved to ${RELN[R.level]}.`:R.level>=1?"":` Goodwill ${R.gw||0} of ${GIFT_MAX}.`}`)}}
     else if(["ally","trade","peace","tribute"].includes(o.kind)){if(o.threat)o.threat=o.kind==="tribute"&&R.level<2&&R.level>-2&&nukeThreat(S,id,tg,demandWhat(o));
-      if(o.kind==="ally"&&(!canAlly(R)||!canPair(S,id,tg)))continue;if(o.kind==="trade"&&(R.level<0||R.trade))continue;if(o.kind==="trade"&&sanctionPair(S,id,tg)){log(S,id,`No trade with ${NAT[tg].name} while sanctions are in place.`);continue}if(o.kind==="peace"&&R.level!==-2)continue;if(o.kind==="tribute"&&R.level===2)continue;
+      if(o.kind==="ally"&&(!canAlly(R)||!canPair(S,id,tg)))continue;if(o.kind==="trade"&&(R.level<0||R.trade))continue;if(o.kind==="trade"&&noTrade(S,id,tg)){log(S,id,`No trade with ${NAT[tg].name} while ${embPair(S,id,tg)?"an embargo is":"sanctions are"} in place.`);continue}if(o.kind==="peace"&&R.level!==-2)continue;if(o.kind==="tribute"&&R.level===2)continue;
       const off=offer(S,id,tg,o.kind,{terms:o.terms,region:o.region,pct:o.pct,threat:!!o.threat});
       if(!S.nations[tg].human){const yes=botRespond(S,off),ctr=yes?null:botCounter(S,off);applyOffer(S,off,yes,ctr);S.offers=S.offers.filter(x=>x.id!==off.id)}
       else log(S,tg,`${NAT[id].name} sent you ${o.kind==="ally"?"an alliance proposal":o.kind==="trade"?"a trade deal":o.kind==="peace"?"a peace offer":"a tribute demand"}.`)}}
@@ -749,6 +780,7 @@ function resolve(S0,humanOrders){const S=JSON.parse(JSON.stringify(S0));setMap(S
     const bonus=tw&&NAT[tw].tier==="weak"&&S.nations[tw].homeRegions.includes(A.to);
     const gn=b.guest&&b.guest.nat!==A.by?b.guest.n:0;A.def0=b.troops+b.def+gn;const Rd=tw?rel(S,A.by,tw):null,tie=!!(Rd&&Rd.declaredBy===A.by&&Rd.declaredTurn===S.turn);const nbon=bonus||hasLaw(S,tw,"neutral"),res=milOn(S)?milBattle(S,A,tw,b.troops+b.def+gn,nbon,tie):battle(A.n,b.troops+b.def+gn,nbon,tie);let dl=b.troops+b.def+gn-res.def;const tl=Math.min(b.troops,dl);b.troops-=tl;dl-=tl;
     let gl=0;const gnat=b.guest?.nat;if(gn){gl=Math.min(b.guest.n,dl);b.guest.n-=gl;dl-=gl;if(b.guest.n<=0)b.guest=null}b.def-=dl;
+    statBattle(S,A.by,A.n+A.def0,A.to,res.def<=0,tw);if(tw)statBattle(S,tw,A.n+A.def0,A.to,res.def>0,A.by);
     casualty(S,A.by,A.n-res.att);if(tw)casualty(S,tw,A.def0-res.def-gl);if(gl)casualty(S,gnat,gl);
     {const an=S.nations[A.by];if(an.pr)an.pr.cas+=A.n-res.att;if(tw&&S.nations[tw].pr)S.nations[tw].pr.cas+=A.def0-res.def}
     const dTot=b.troops+b.def+gn+(A.n-res.att===0&&res.def<=0?0:0);
@@ -760,7 +792,7 @@ function resolve(S0,humanOrders){const S=JSON.parse(JSON.stringify(S0));setMap(S
   for(const id of alive(S)){const n=S.nations[id];if(!n.alive)continue;if(n.forced>0){const F=pol(S)?(PARTY_POLICY[n.govParty]||OPP_POLICY):FORCED;n.tax=F.tax;n.budget={...F.budget}}
     {const M=n.msl;if(M&&M.on&&!M.done){if(spend(S,id,MSL_RES)){M.res+=hasLaw(S,id,"grants")?2:1;if(M.res>=MSL_TURNS){M.done=true;M.on=false;log(S,id,`Your ballistic missiles are ready. Each costs ${MSL_COST} to build.`)}}else{M.on=false;log(S,id,"Missile research paused: not enough money.")}}}
     milTurn(S,id);
-    let inc=income(S,id);if(trialOn(S)&&(n.bloc||n.bondDebt))inc=bondsTurn(S,id,inc);if(hasLaw(S,id,"nukeban")&&S.turn%2===0)for(const o of alive(S))if(o!==id&&!atWar(S,id,o))giftWill(S,id,o,1);if(nukes(S)){inc=sanctionHit(S,id,inc);inc=nukeEconomy(S,id,inc);nukeStockpile(S,id);if(S.sanctions?.[id]&&!knownBombs(S,id)&&!knownProgram(S,id))delete S.sanctions[id]}if(n.sabCut){const lost=inc*n.sabCut;inc-=lost;log(S,id,`Saboteurs cost you ${Math.round(lost*n.budget.res/100)} in lost income (${Math.round(n.sabCut*100)}%).`);n.sabCut=0}n.cash+=inc*n.budget.res/100;if(nukes(S)){nukeUpkeep(S,id);nukeWorldTurn(S,id)}
+    let inc=income(S,id);if(fiveOn(S)&&(n.bloc||n.bondDebt))inc=bondsTurn(S,id,inc);if(hasLaw(S,id,"nukeban")&&S.turn%2===0)for(const o of alive(S))if(o!==id&&!atWar(S,id,o))giftWill(S,id,o,1);if(nukes(S)){inc=sanctionHit(S,id,inc);inc=nukeEconomy(S,id,inc);nukeStockpile(S,id);if(S.sanctions?.[id]&&!knownBombs(S,id)&&!knownProgram(S,id))delete S.sanctions[id]}if(n.sabCut){const lost=inc*n.sabCut;inc-=lost;log(S,id,`Saboteurs cost you ${Math.round(lost*n.budget.res/100)} in lost income (${Math.round(n.sabCut*100)}%).`);n.sabCut=0}n.cash+=inc*n.budget.res/100;if(nukes(S)){nukeUpkeep(S,id);nukeWorldTurn(S,id)}
     const cap=n.capital&&S.regions[n.capital]?.owner===id?n.capital:owned(S,id)[0];if(!cap)continue;
     const draft=(k,to,defense)=>{let made=0;for(let i=0;i<k;i++){const src=S.regions[to].pop>5?to:owned(S,id).sort((a,b)=>S.regions[b].pop-S.regions[a].pop)[0];if(!src||S.regions[src].pop<=5)break;S.regions[src].pop--;if(defense)S.regions[to].def++;else S.regions[to].troops++;made++}return made};
     const df=n.defFocus&&S.regions[n.defFocus]?.owner===id?n.defFocus:cap;
@@ -768,7 +800,7 @@ function resolve(S0,humanOrders){const S=JSON.parse(JSON.stringify(S0));setMap(S
     n.infraFund+=inc*n.budget.infra/100;while(n.infraFund>=COST.infra){const r=owned(S,id).filter(x=>S.regions[x].infra<3).sort((a,b)=>S.regions[b].pop-S.regions[a].pop)[0];if(!r)break;S.regions[r].infra++;n.infraFund-=COST.infra}
     const prop=inc*n.budget.prop/100;n.propTerm+=prop;
     n.unrest=clamp(n.unrest+(n.tax-20)*(pol(S)?0.15:0.3)-1-(n.gov==="dem"?1.5:0)-prop*0.6*(n.gov==="dic"?2:1)+(S.turn>STALE_TURN?2:0)+3*Math.floor((n.casT||0)/10),0,100);
-    if(trialOn(S)&&n.laws?.length){n.unrest=clamp(n.unrest+(hasLaw(S,id,"conscript")?2:0)+(hasLaw(S,id,"secret")?2:0)+(hasLaw(S,id,"borders")?2:0)+(hasLaw(S,id,"emergency")?3:0),0,100);if(hasLaw(S,id,"martial"))n.unrest=Math.min(n.unrest,50)}
+    if(fiveOn(S)&&n.laws?.length){n.unrest=clamp(n.unrest+(hasLaw(S,id,"conscript")?2:0)+(hasLaw(S,id,"secret")?2:0)+(hasLaw(S,id,"borders")?2:0)+(hasLaw(S,id,"emergency")?3:0),0,100);if(hasLaw(S,id,"martial"))n.unrest=Math.min(n.unrest,50)}
     if(n.tax>30)n.support.dem+=(n.tax-30)/10;n.support.dic+=n.lostThisTurn*3}
   // internal stability
   for(const id of alive(S)){const n=S.nations[id];
@@ -793,7 +825,7 @@ function resolve(S0,humanOrders){const S=JSON.parse(JSON.stringify(S0));setMap(S
     if(R.level===-1){if(R.truce>0)R.truce--;else if(++R.quiet>=3)setLevel(S,a,b,0)}
     else if(R.level===0||R.level===1){const shared=alive(S).some(c=>c!==a&&c!==b&&atWar(S,a,c)&&atWar(S,b,c));R.prog+=(R.trade?1:0)+(shared?1:0);if(R.level===0&&R.prog>=(monAny?3:4))setLevel(S,a,b,1)}}
   tensionTurn(S);
-  S.offers=S.offers.filter(o=>!(o.kind==="trade"&&sanctionPair(S,o.from,o.to)));
+  S.offers=S.offers.filter(o=>!(o.kind==="trade"&&noTrade(S,o.from,o.to)));
   for(const id of alive(S)){const n=S.nations[id];if(n.defFocus&&S.regions[n.defFocus]?.owner!==id){const lostR=n.defFocus,b=owned(S,id).sort((x,y)=>threat(S,id,y)-threat(S,id,x))[0];n.defFocus=(n.capital&&S.regions[n.capital]?.owner===id)?n.capital:(b||null);if(n.human&&n.defFocus)log(S,id,`You lost your rally point ${REG[lostR].n}. New troops and defenses now report to ${REG[n.defFocus].n}.`)}}
   // elimination checks
   for(const id of alive(S)){const n=S.nations[id];if(!owned(S,id).length){eliminate(S,id,"no territory left");continue}
@@ -819,7 +851,7 @@ function resolve(S0,humanOrders){const S=JSON.parse(JSON.stringify(S0));setMap(S
       for(const l of hits){const m=l.text.match(re);by[m[1]]=by[m[1]]||[];by[m[1]].push({l,other:m[2]})}
       for(const who in by){const list=by[who];if(list.length<2)continue;const names=list.map(x=>x.other),line=`${who} ${k==="trade"?"signed trade deals":"signed peace treaties"} with ${names.slice(0,-1).join(", ")} and ${names[names.length-1]}.`;const first=S.log.indexOf(list[0].l);for(const x of list)x.l.text=null;S.log[first].text=line}}
     S.log=S.log.filter(l=>l.text!==null)}
-  blocTurn(S);
+  blocTurn(S);embargoTidy(S);
   groupLog(S);
   S.turn++;
   if(!S.over&&isPolicyTurn(S))for(const id of alive(S)){const n=S.nations[id];if(n.deposed)botPolicyBase(S,id);if(n.forced>0){const F=pol(S)?(PARTY_POLICY[n.govParty]||OPP_POLICY):FORCED;n.tax=F.tax;n.budget={...F.budget}}
@@ -967,7 +999,7 @@ const wasted=(S,r)=>(S.regions[r].waste||0)>S.turn;
 function nukeStrike(S,id,r){const n=S.nations[id],N=nk(n),g=S.regions[r];if(!nukes(S)||N.bombs<=0||!g||wasted(S,r)||g.owner===id||S.turn<cf(S))return;
   const tw=g.owner;if(tw&&allied(S,id,tw))return;const vsRogue=tw&&isRogue(S,tw);if(!N.public){N.public=true;goesPublic(S,id);natBomb(S,id);if(!vsRogue)sanctionPrompt(S,id)}N.bombs--;
   if(tw&&!atWar(S,id,tw))declareWar(S,id,tw,"nuclear strike",true);
-  if(tw)casualty(S,tw,g.troops+g.def);
+  if(tw){casualty(S,tw,g.troops+g.def);stat(S,tw).lost++}
   g.troops=0;g.def=0;g.guest=null;g.infra=0;g.pop=Math.max(1,Math.floor(g.pop*0.1));g.owner=null;g.waste=S.turn+WASTE_TURNS;
   if(tw){const tn=S.nations[tw];if(!tn.rogue)tn.unrest=clamp(tn.unrest+5,0,100);if(tn.capital===r){tn.capital=null}tn.lostThisTurn++;tn.termLosses++;tn.nukedBy=tn.nukedBy||{};tn.nukedBy[id]=(tn.nukedBy[id]||0)+33.3}
   log(S,"all",`☢ ${NAT[id].name} dropped a nuclear bomb on ${REG[r].n}. The region is a wasteland for ${WASTE_TURNS} turns.`);
@@ -1170,15 +1202,16 @@ function dissolveAlliance(S,g,why){if(!g)return;S._allyGuard=true;for(let i=0;i<
 /* ===== BLOCS: permanent unions that share power ===== */
 const BLOC_MAX=5,BLOC_ROT=1,OUT_SPY=1,SEATS3=["mil","eco","dip"],SEATS5=["mil","eco","dip","spy","leg"],SEATN={mil:"Military",eco:"Economy",dip:"Diplomacy",spy:"Espionage",leg:"Majority Leader"};
 /* trial mode: five seats, laws, hidden controls, trimmed turn report */
-const trialOn=S=>!!S?.opts?.trial,seatList=S=>trialOn(S)?SEATS5:SEATS3;
-const SEAT_DESC={mil:"war, peace, tribute and every troop order",eco:"taxes, budget, capital, trade deals",dip:"alliances, gifts, spies, politics, and answers to every offer"};
+/* five seats and laws: every standard and trial game started on v28 or later. Lightning and older saves keep three seats */
+const trialOn=S=>!!S?.opts?.trial,fiveOn=S=>!!(S?.opts?.trial||S?.opts?.five),seatList=S=>fiveOn(S)?SEATS5:SEATS3;
+const SEAT_DESC={mil:"war, peace, tribute and every troop order",eco:"taxes, budget, capital, trade deals, embargoes",dip:"alliances, gifts, spies, politics, and answers to every offer"};
 const SEAT_DESC_T={...SEAT_DESC,dip:"alliances, gifts, politics, and answers to every offer",spy:"every spy mission",leg:"proposes one law a turn for the bloc to vote on"};
 const BLOC_PREF={warlord:["mil","eco","dip"],merchant:["eco","dip","mil"],schemer:["dip","mil","eco"],turtle:["eco","mil","dip"]};
 const MIL_T=new Set(["move","attack","airlift","airStrike","nukeStrike","missile","recruit","focus","milBuy","milFund","mslToggle","mslBuy","nukeToggle","nukeBuild","nukeScrap","nukeTest","nukeAnnounce","surrender"]);
 const ECO_T=new Set(["policy","capital"]);
 const MEMBER_T=new Set(["blocPref","blocVote","blocRename","blocVeto","lawVote"]);
-function seatOf(o,S2=S){if(trialOn(S2)){if(o.t==="spy")return "spy";if(o.t==="lawProp")return "leg"}if(MIL_T.has(o.t))return "mil";if(ECO_T.has(o.t))return "eco";
-  if(o.t==="dip"){if(["war","peace","tribute"].includes(o.kind))return "mil";if(["trade","cancelTrade","askFunds"].includes(o.kind))return "eco"}return "dip"}
+function seatOf(o,S2=S){if(fiveOn(S2)){if(o.t==="spy")return "spy";if(o.t==="lawProp")return "leg"}if(MIL_T.has(o.t))return "mil";if(ECO_T.has(o.t))return "eco";
+  if(o.t==="dip"){if(["war","peace","tribute"].includes(o.kind))return "mil";if(["trade","cancelTrade","askFunds","embargo","liftEmbargo"].includes(o.kind))return "eco"}return "dip"}
 const isBloc=(S,id)=>!!S.nations[id]?.bloc;
 /* the live bloc a nation has merged into, if any */
 const blocOf=(S,x)=>{const b=S.nations[x]?.inBloc;return b&&S.nations[b]?.alive?b:null};
@@ -1192,11 +1225,11 @@ function blocPref(S,bid,m){const B=S.nations[bid].bloc,p=B.pref?.[m];if(Array.is
 function seatsOf(S,bid,m){const B=S.nations[bid]?.bloc;return B?seatList(S).filter(s=>B.seats?.[s]===m):[]}
 function blocDraft(S,bid,first){const n=S.nations[bid],B=n.bloc,M=B.members,k=M.length,prev=B.seats||{};
   /* seats cycle through the members; offset o gives Military, Economy, Diplomacy to members o, o+1, o+2 (2 members: the first also holds Diplomacy) */
-  const assign=o=>{const st={};seatList(S).forEach((x,i)=>{st[x]=M[(o+(k===2&&i===2&&!trialOn(S)?0:i))%Math.max(1,k)]});return st};
+  const assign=o=>{const st={};seatList(S).forEach((x,i)=>{st[x]=M[(o+(k===2&&i===2&&!fiveOn(S)?0:i))%Math.max(1,k)]});return st};
   const fresh=st=>first||k<2||seatList(S).every(x=>st[x]!==prev[x]);
   /* step 2 with 5 members so the two who sat out both get seats next turn */
   const outOf=st=>M.filter(m=>!seatList(S).some(x=>st[x]===m)),fresher=st=>fresh(st)&&outOf(st).every(m=>!(B.out||[]).includes(m));
-  const o0=((B.off??-(k===5&&!trialOn(S)?2:1))+(k===5&&!trialOn(S)?2:1))%Math.max(1,k);let off=o0,found=false;
+  const o0=((B.off??-(k===5&&!fiveOn(S)?2:1))+(k===5&&!fiveOn(S)?2:1))%Math.max(1,k);let off=o0,found=false;
   for(const test of [fresher,fresh]){for(let j=0;j<k&&!found;j++){const o=(o0+j)%k;if(test(assign(o))){off=o;found=true}}if(found)break}
   const seats=assign(off);B.seats=seats;B.off=off;B.out=M.filter(m=>!seatList(S).some(x=>seats[x]===m));B.sat=B.out[0]||null;B.next=S.turn+BLOC_ROT;n.human=S.nations[seats.dip]?.human||null;
   const line=seatList(S).map(x=>`${SEATN[x]}: ${NAT[seats[x]].name}`).join(", "),outL=B.out.length?` ${B.out.map(m=>NAT[m].name).join(" and ")} ${B.out.length>1?"sit":"sits"} out and can send a spy.`:"";
@@ -1217,7 +1250,7 @@ const LAWS={conscript:{n:"Conscription",d:"Soldiers cost 25% less. Unrest +2 a t
   aid:{n:"Foreign Aid Act",d:"Gifts count double toward goodwill and cost 50% more."},
   embargo:{n:"Trade Embargo",d:"Nations at war with the bloc lose half their trade income, and so does the bloc."}};
 const LAW_CAP=3;
-const hasLaw=(S,id,k)=>!!(trialOn(S)&&id&&S.nations[id]?.laws?.includes(k));
+const hasLaw=(S,id,k)=>!!(fiveOn(S)&&id&&S.nations[id]?.laws?.includes(k));
 const actCap=(S,id)=>ACTION_CAP+(hasLaw(S,id,"emergency")?1:0);
 const tCost=(S,id)=>COST.troop*(hasLaw(S,id,"conscript")?0.75:1);
 const spyOdds=(S,tg)=>0.35*(hasLaw(S,tg,"secret")?0.5:1)*(hasLaw(S,tg,"freetrade")?1.5:1);
@@ -1237,7 +1270,7 @@ function lawPropose(S,bid,by,law,act){const n=S.nations[bid],B=n.bloc;n.laws=n.l
 function lawSettle(S,bid){const n=S.nations[bid],B=n.bloc,V=B.lawVote;B.lawVote=null;n.laws=n.laws||[];if(!V||!lawOk(n,V.law,V.act))return;
   const sw=sway(S,bid),yes=B.members.filter(m=>V.votes[m]).reduce((t,m)=>t+(sw[m]||0),0),pass=yes>0.5,nm=LAWS[V.law].n,pc=Math.round(yes*100);
   if(!pass){for(const m of B.members)log(S,m,`${NAT[bid].name} voted down ${V.act==="repeal"?"repealing ":""}${nm} (${pc}% of sway in favor).`);return}
-  if(V.act==="repeal")n.laws=n.laws.filter(x=>x!==V.law);else{n.laws.push(V.law);if(V.law==="nukeban"&&n.nuke?.on)n.nuke.on=false;if(V.law==="nukeban"&&n.msl?.on)n.msl.on=false}
+  contrib(S,bid,V.by,"laws");if(V.act==="repeal")n.laws=n.laws.filter(x=>x!==V.law);else{n.laws.push(V.law);if(V.law==="nukeban"&&n.nuke?.on)n.nuke.on=false;if(V.law==="nukeban"&&n.msl?.on)n.msl.on=false}
   log(S,"all",`${NAT[bid].name} ${V.act==="repeal"?"repealed":"passed"} ${nm} (${pc}% of sway in favor).`)}
 /* settle last turn's vote, then take this turn's proposal from the Majority Leader */
 function lawTurn(S,bid,HO){const n=S.nations[bid],B=n.bloc;n.laws=n.laws||[];const V=B.lawVote;
@@ -1251,7 +1284,7 @@ function bondsTurn(S,id,inc){const n=S.nations[id],war=alive(S).some(x=>atWar(S,
   if(war&&hasLaw(S,id,"bonds")){const b=inc*0.25;n.bondDebt=(n.bondDebt||0)+b;return inc+b}
   if(!war&&n.bondDebt>0){const pay=Math.min(n.bondDebt,inc*0.25);n.bondDebt-=pay;if(n.bondDebt<0.5){n.bondDebt=0;log(S,id,"The war bonds are paid off.")}return inc-pay}return inc}
 /* credit a member for something they did while holding a seat */
-function blocCredit(S,bid,m,pts,why){const B=S.nations[bid]?.bloc;if(!B||!m||!B.members.includes(m)||!(pts>0))return;B.pts=B.pts||{};B.pts[m]=(B.pts[m]||0)+pts;log(S,m,`+${pts} sway in ${NAT[bid].name}: ${why}.`)}
+function blocCredit(S,bid,m,pts,why){const B=S.nations[bid]?.bloc;if(!B||!m||!B.members.includes(m)||!(pts>0))return;contrib(S,bid,m,/trade deal/.test(why)?"deals":/alliance/.test(why)?"allies":/election/.test(why)?"elec":/spy/.test(why)?"spy":"terms");B.pts=B.pts||{};B.pts[m]=(B.pts[m]||0)+pts;log(S,m,`+${pts} sway in ${NAT[bid].name}: ${why}.`)}
 /* blended name: start of one, end of the other */
 /* the core of a nation's name, without forms like "Principality of" or "Union": "Principality of Quenland" -> "Quenland" */
 const NAME_FILL=new Set(["REPUBLIC","KINGDOM","UNION","FREE","CROWN","DIRECTORATE","UNITED","FEDERATION","COMMONWEALTH","PRINCIPALITY","GRAND","DUCHY","REALM","STATE","PEOPLES","NORTH","SOUTH","EAST","WEST","NEW","THE","OF","AND"]);
@@ -1270,7 +1303,7 @@ function mergeRel(S,parts,x){const Rs=parts.map(p=>rel(S,p,x)).filter(Boolean),l
   else if(lv.every(l=>l===2)){R.level=2;R.allySince=Math.min(...Rs.map(r=>r.allySince??S.turn))}else R.level=Math.min(1,...lv);
   R.truce=Math.max(0,...Rs.map(r=>r.truce||0));R.trade=R.level>=0&&Rs.some(r=>r.trade);return R}
 /* fold nation x into bloc id bid (bid may be brand new) */
-function foldInto(S,bid,x){const nx=S.nations[x],B=S.nations[bid];
+function foldInto(S,bid,x){const nx=S.nations[x],B=S.nations[bid];B.bloc.did=B.bloc.did||{};B.bloc.did[x]={...(B.bloc.did[x]||{}),land:owned(S,x).length};statMerge(S,bid,x);
   for(const r of owned(S,x)){const g=S.regions[r];g.owner=bid;g.cr=x;if(g.guest&&(g.guest.nat===bid||B.bloc.members.includes(g.guest.nat))){g.troops+=g.guest.n;g.guest=null}}
   for(const k in S.regions){const g=S.regions[k];if(g.guest?.nat===x){if(g.owner===bid){g.troops+=g.guest.n;g.guest=null}else g.guest.nat=bid}if(g.prevOwner===x)g.prevOwner=bid}
   B.cash+=nx.cash;nx.cash=0;B.homeRegions=[...new Set([...(B.homeRegions||[]),...(nx.homeRegions||[])])];
@@ -1293,10 +1326,11 @@ function formBloc(S,a,b){if(!S.nations[a]?.alive||!S.nations[b]?.alive||isBloc(S
     bloc:{members:[founder,other],since:S.turn,seats:{},next:S.turn,sat:null,pref:{},motions:[],names,vote:null,nameOk:false}});
   if(n.nuke)n.nuke={...n.nuke,bombs:0};if(n.mil)n.mil={...n.mil,air:0,navy:0,icp:0};if(n.msl)n.msl={...n.msl,n:0};
   S.nations[bid]=n;NAT[bid]={name:n.bname,home:n.bhome,tier:"strong",gov:n.gov,color:n.bcolor};
+  n.emb=F.emb||S.nations[other].emb||null;
   setBlocRels(S,bid,[a,b]);foldInto(S,bid,founder);foldInto(S,bid,other);n.capital=F.capital&&S.regions[F.capital]?.owner===bid?F.capital:(owned(S,bid)[0]||null);
   if(n.homeRegions.length===0)n.homeRegions=[n.bhome];setMap(S);
   log(S,"all",`🤝 ${NAT[founder].name} and ${NAT[other].name} merged into a permanent bloc. They now share land, soldiers, money and power.`);
-  blocDraft(S,bid,true);startBlocVote(S,bid,n.bname,false,null);return bid}
+  blocDraft(S,bid,true);startBlocVote(S,bid,n.bname,false,null);embargoTidy(S);return bid}
 function admitToBloc(S,bid,x){const n=S.nations[bid];if(!n?.alive||!S.nations[x]?.alive||isBloc(S,x)||n.bloc.members.length>=blocMax(S)||n.bloc.members.includes(x))return false;
   for(const o of Object.keys(S.nations)){if(o===bid||o===x||n.bloc.members.includes(o))continue;S.rel[pk(bid,o)]=mergeRel(S,[bid,x],o)}
   n.bloc.members.push(x);foldInto(S,bid,x);setMap(S);log(S,"all",`🤝 ${NAT[x].name} joined the ${NAT[bid].name} bloc for good.`);return true}
@@ -1339,7 +1373,7 @@ function blocOrders(S,bid,HO){const n=S.nations[bid],B=n.bloc;
       if(o.t==="blocVote"&&B.vote&&B.vote.id===o.id&&B.vote.need.includes(m)){if(o.yes){if(!B.vote.yes.includes(m))B.vote.yes.push(m);checkBlocVote(S,bid)}else blocVoteFail(S,bid,m,B.vote)}
       if(o.t==="blocRename"){const nm=String(o.name||"").trim().slice(0,32);if(nm&&isClean(nm)&&!B.vote)startBlocVote(S,bid,nm,true,m)}}}
   if(B.vote&&B.vote.turn<S.turn)for(const m of B.vote.need)if(!B.vote.yes.includes(m)&&!(HO[m]||[]).some(o=>o.t==="blocVote")){B.vote.yes.push(m)}checkBlocVote(S,bid);
-  const inj=settleMotions(S,bid,HO);if(trialOn(S))lawTurn(S,bid,HO);
+  const inj=settleMotions(S,bid,HO);if(fiveOn(S))lawTurn(S,bid,HO);
   const humanSeat=s=>!!S.nations[B.seats[s]]?.human;let bot=null;
   if(seatList(S).some(s=>!humanSeat(s))){const keepT=humanSeat("eco")?{tax:n.tax,budget:{...n.budget}}:null,keepF=humanSeat("mil")?n.defFocus:undefined;
     bot=botOrders(S,bid);if(keepT){n.tax=keepT.tax;n.budget=keepT.budget}if(keepF!==undefined)n.defFocus=keepF}
@@ -1377,12 +1411,12 @@ function botBlocOrders(S,id){const n=S.nations[id],O=[];if(n.human||S.turn<8||!c
 /* ===== APP ===== */
 const $=s=>document.querySelector(s);
 const app=$("#app");
-let db=null,me=null;          // firebase
+let db=null,me=null,fbAuth=null;          // firebase
 let mode=null;                // "solo" | "mp"
 let S=null;                   // current state
 let homeNat=null,myNat=null,myOrders=[],tab="map",sel=null,target=null,amount=1,submitted=false,screen="home",setup={nat:null,diff:"normal",opts:{}},lobby=null,code=null,unsub=null,resolving=false,lastTurnSeen=null,busy=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let toastT;function toast(m){const t=$("#toast");for(const[x,y]of (typeof WORDS!=="undefined"?WORDS:[]))m=String(m).replace(x,y);t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2800)}
+let toastT;function toast(m,ms=2800){const t=$("#toast");for(const[x,y]of (typeof WORDS!=="undefined"?WORDS:[]))m=String(m).replace(x,y);t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,ms)}
 function lsGet(k){try{return localStorage.getItem(k)}catch{return null}}
 function lsSet(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}
 
@@ -1393,6 +1427,10 @@ document.addEventListener("pointerdown",()=>actx(),{capture:true});document.addE
 function tone(a,t,f1,f2,d,p,type="sine"){const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f1,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(p,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(a.destination);o.start(t);o.stop(t+d+.05)}
 function noise(a,t,d,p,f,type="lowpass",f2){const b=a.createBuffer(1,Math.max(1,Math.floor(a.sampleRate*d)),a.sampleRate),x=b.getChannelData(0);for(let i=0;i<x.length;i++)x[i]=Math.random()*2-1;const s=a.createBufferSource();s.buffer=b;const fl=a.createBiquadFilter();fl.type=type;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+d);const g=a.createGain();g.gain.setValueAtTime(p,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);s.connect(fl).connect(g).connect(a.destination);s.start(t)}
 const boom=(a,t,p=.8,d=1)=>{noise(a,t,d,p,1600,"lowpass",60);tone(a,t,110,32,d*.7,p)};
+/* brass note: two detuned saws through a filter that opens as the note starts */
+function brass(a,t,f,d,p,cut=5){const lp=a.createBiquadFilter(),g=a.createGain();lp.type="lowpass";lp.Q.value=1;lp.frequency.setValueAtTime(f*1.2,t);lp.frequency.linearRampToValueAtTime(f*cut,t+.06);lp.frequency.linearRampToValueAtTime(f*cut*.6,t+d);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(p,t+.035);g.gain.setValueAtTime(p*.85,t+Math.max(.05,d*.7));g.gain.exponentialRampToValueAtTime(.0001,t+d);lp.connect(g).connect(a.destination);
+  for(const k of [-4,4]){const o=a.createOscillator();o.type="sawtooth";o.frequency.setValueAtTime(f*.97,t);o.frequency.linearRampToValueAtTime(f,t+.04);o.detune.value=k;o.connect(lp);o.start(t);o.stop(t+d+.05)}}
 const SOUNDS={
  turn:["Turn resolved","Soft two-note bell chime",(a,t)=>{tone(a,t,784,0,.6,.18,"sine");tone(a,t+.18,1047,0,.8,.14,"sine")}],
  knock:["Other player ended their turn","Double knock on a wooden door",(a,t)=>[0,.16].forEach(d=>{noise(a,t+d,.09,.6,500,"bandpass");tone(a,t+d,160,90,.08,.4)})],
@@ -1415,8 +1453,8 @@ const SOUNDS={
  nukestrike:["Nuclear strike","Air-raid siren",(a,t)=>{tone(a,t,400,900,.8,.22,"sine");tone(a,t+.8,900,400,.8,.22,"sine");tone(a,t+1.6,400,900,.8,.22,"sine");tone(a,t+2.4,900,400,.8,.22,"sine")}],
  treaty:["Treaty signed","Rubber stamp thud",(a,t)=>{noise(a,t,.1,.7,600);tone(a,t,140,90,.15,.4)}],
  chat:["Chat message","Soft pop",(a,t)=>{tone(a,t,880,1320,.12,.15,"sine")}],
- win:["Victory","Triumphant fanfare",(a,t)=>[392,523,659,784,1047,784,1047].forEach((f,i)=>tone(a,t+i*.14,f,0,.45,.25,"triangle"))],
- lose:["Defeat","Slow funeral drum",(a,t)=>[0,.9,1.8].forEach(d=>{noise(a,t+d,.4,.6,180);tone(a,t+d,70,50,.5,.4)})]};
+ win:["Victory","Trumpet fanfare",(a,t)=>{for(const[f,d,l]of [[392,0,.14],[392,.16,.14],[392,.32,.14],[523,.48,.5],[392,1.02,.16],[523,1.2,.16],[659,1.38,.16],[784,1.56,1.5]])brass(a,t+d,f,l,.2);for(const f of [523,659])brass(a,t+1.56,f,1.5,.1);tone(a,t+1.56,131,0,1.4,.15,"triangle");noise(a,t+1.56,1.2,.12,7000,"highpass")}],
+ lose:["Defeat","Low, slow horn",(a,t)=>{for(const[f,d,l]of [[147,0,.9],[131,.95,.9],[98,1.9,2]])brass(a,t+d,f,l,.28,3.5);tone(a,t+1.9,49,0,2,.2,"sine")}]};
 function play(k){if(muted||sndOff[k]||!SOUNDS[k])return;const a=actx();if(a)SOUNDS[k][2](a,a.currentTime+.02)}
 function soundsFor(before,S2){const me=NAT[myNat]?.name||"",L=S2.log.filter(l=>l.t===before&&(l.to==="all"||l.to===myNat)).map(l=>l.text),has=re=>L.some(t=>re.test(t)),mine=re=>L.some(t=>re.test(t)&&t.includes(me)),q=[];
   if(S2.over){q.push(S2.winner?.includes(myNat)?"win":"lose")}
@@ -1485,7 +1523,7 @@ const orderText=o=>{switch(o.t){
   case"lawVote":return `Vote ${o.yes?"yes":"no"} on ${LAWS[S.nations[myNat]?.bloc?.lawVote?.law]?.n||"the law"}`;
   case"blocRename":return `Propose renaming the bloc to "${o.name}"`;
   case"blocVeto":{const M=(S.nations[myNat]?.bloc?.motions||[]).find(x=>x.id===o.id);return `${o.veto?"Veto":"Let pass"}: ${M?MOTION_TXT(S,M):"bloc motion"}`}
-  case"dip":return {bloc:"Bloc proposal to ",liftSanctions:"Ask to lift sanctions: ",askFunds:`Ask for ${o.amount} money from `,nukeStop:"Demand an end to the nuclear program of ",ally:"Propose alliance to ",trade:"Offer trade deal to ",gift:`Gift ${o.amount} to `,war:"Declare war on ",summon:"Summon the ambassador of ",tribute:"Demand tribute from ",peace:"Offer peace to ",breakAlly:"Break alliance with ",cancelTrade:"Cancel trade with "}[o.kind]+NAT[o.target].name
+  case"dip":return {bloc:"Bloc proposal to ",liftSanctions:"Ask to lift sanctions: ",askFunds:`Ask for ${o.amount} money from `,nukeStop:"Demand an end to the nuclear program of ",ally:"Propose alliance to ",trade:"Offer trade deal to ",gift:`Gift ${o.amount} to `,war:"Declare war on ",summon:"Summon the ambassador of ",tribute:"Demand tribute from ",peace:"Offer peace to ",breakAlly:"Break alliance with ",cancelTrade:"Cancel trade with ",embargo:"Embargo ",liftEmbargo:"Lift the embargo on "}[o.kind]+NAT[o.target].name
     +(o.kind==="peace"?` (${termText(o)})`:"")+(o.kind==="tribute"?` (${o.region?REG[o.region].n:o.pct+"% of their treasury"})`:"")+(o.threat?" ☢ with a nuclear threat":"");
   case"resp":if(o.air)return o.choice==="accept"?`Air-drop 2 soldiers to ${NAT[o.from].name}`:`Refuse to help ${NAT[o.from].name}`;if(o.choice==="accept"&&o.idx!=null&&S.offers.find(x=>x.id===o.id)?.kind==="sacrifice")return `Accept ${NAT[o.from].name}'s sacrifice and become ${S.offers.find(x=>x.id===o.id).names[o.idx]}`;if(o.choice==="combo")return `Article 5 for ${NAT[o.from].name}: ${[o.war?"declare war":"",o.basing?"open territory":"",o.pct?`send ${o.pct}%`:""].filter(Boolean).join(", ")}`;if(o.choice==="strike")return `☢ Strike ${REG[o.region]?.n||"a region"} to enforce your threat`;if(o.choice==="support")return `Support ${NAT[o.from].name}: ${[o.basing?"open territory":"",o.pct?`send ${o.pct}%`:""].filter(Boolean).join(" and ")}`;if(o.choice==="event")return "Event decision";if(o.choice==="announce")return "Announce the bomb with a test";if(o.choice==="secret")return "Keep the bomb secret";return `${{accept:"Accept",decline:"Decline",counter:"Counter",war:"Declare war (response to",summon:"Summon ambassador of",ignore:"Ignore",join:"Join war with",stay:"Stay out of war with",basing:"Open territory for",funds:`Send ${o.pct}% war funds to`,nothing:"Ignore Article 5 from",keep:"Keep fighting",peace:"Seek peace with",stay:"Stay allied with",leave:"Leave the alliance with",again:"Pick another nation after",surrender:"Surrender after"}[o.choice]||o.choice} ${NAT[o.from].name}${o.choice==="war"?")":""}${o.choice==="counter"||o.choice==="peace"?` (${termText(o)})`:""}`;
   case"policy":return `Set tax ${o.tax}% and budget`;
@@ -1529,6 +1567,7 @@ function addOrder(o){
   if(o.t==="policy")myOrders=myOrders.filter(x=>x.t!=="policy");
   if(o.t==="resp")myOrders=myOrders.filter(x=>!(x.t==="resp"&&x.id===o.id));
   if(o.t==="dip")myOrders=myOrders.filter(x=>!(x.t==="dip"&&x.target===o.target&&x.kind===o.kind));
+  if(o.t==="dip"&&/mbargo$/.test(o.kind))myOrders=myOrders.filter(x=>!(x.t==="dip"&&/mbargo$/.test(x.kind)));
   if(o.t==="capital"||o.t==="focus")myOrders=myOrders.filter(x=>x.t!==o.t);
   myOrders.push(o);saveDraft();play(tapSound(o));render()}
 function tapSound(o){if(o.t==="nukeStrike")return "nukestrike";if(o.t==="airlift")return "airdrop";if(o.t==="npt"&&o.join)return "treaty";if(o.t==="nukeToggle"&&o.on)return "nukefund";
@@ -1554,9 +1593,9 @@ function render(){const f=document.activeElement?.id,pw=screen!=="game"&&$("#map
   else if(screen==="pick")app.innerHTML=pickHTML();
   else if(screen==="game"){app.innerHTML=gameHTML();hideSeatless();keepMapScroll(mapScroll);const cl=$("#chatLog");if(cl)cl.scrollTop=cl.scrollHeight}
   if(screen!=="game"){const w=$("#mapwrap");if(w){if(ps){w.scrollLeft=ps[0];w.scrollTop=ps[1]}else{const nat=screen==="pick"?myNat:setup?.nat,pt=nat&&GEO.big?.labels?.[NAT[nat]?.home];if(pt){w.scrollLeft=Math.max(0,pt[0]*mapZoom-w.clientWidth/2);w.scrollTop=Math.max(0,pt[1]*mapZoom-w.clientHeight/2)}}}}
-  relabel(app);if(f&&document.getElementById(f))document.getElementById(f).focus()}
+  overCheck();relabel(app);if(f&&document.getElementById(f))document.getElementById(f).focus()}
 function homeHTML(){const hasSolo=!!lsGet("sov-solo"),hasMp=!!lsGet("sov-code");
-  return `<header class="hero"><h1>Sovereign <span class="ver">v27</span></h1><p class="lede">An invented world. Hold most of its capitals for three turns and it's yours.</p></header>
+  return `<header class="hero"><h1>Sovereign <span class="ver">v28</span></h1><p class="lede">An invented world. Hold most of its capitals for ${WIN_HOLD} turns and it's yours.</p></header>
   <div class="stack">
   ${hasSolo?`<button class="btn primary" data-act="resumeSolo">Resume solo game</button>`:""}
   <button class="btn ${hasSolo?"":"primary"}" data-act="newSolo">New solo game</button>
@@ -1570,7 +1609,8 @@ function rulesHTML(){return `<p>Every turn all players give orders at once: move
   <p>Every 5th turn is a policy turn: set taxes and split your income between troops, defenses, infrastructure, propaganda and the treasury.</p>
   <p>Battles use dice like Risk. Troops come out of your population for good, and population only grows by conquest.</p>
   <p>Lose your home capital and you have 5 turns to retake it or your nation falls. Hold 60% of the starting capitals for ${WIN_HOLD} turns to win. Allies of 10+ turns can win together.</p>
-  <p>Allies can merge into a permanent bloc of up to ${BLOC_MAX} nations. Land, soldiers and money are shared, and power splits into Military, Economy and Diplomacy seats that rotate every turn; members without a seat can send a spy. Sway, earned by what each member does, decides vetoes. A bloc wins like an alliance does. Gifts of 1 to 10 fill a goodwill meter; a full meter lifts relations one level, up to Positive.</p>
+  <p>Allies can merge into a permanent bloc of up to ${BLOC_MAX} nations. Land, soldiers and money are shared, and power splits into five seats that rotate every turn: Military, Economy, Diplomacy, Espionage and Majority Leader. Everyone always has at least one. (Lightning games have three seats, and members without one can send a spy.) Sway, earned by what each member does, decides vetoes and votes on bloc laws. A bloc wins like an alliance does. Gifts of 1 to 10 fill a goodwill meter; a full meter lifts relations one level, up to Positive.</p>
+  <p>Any nation can embargo one other at a time, outside Lightning games. The target loses half its trade income, you lose any trade deal with it, and relations drop one level. It lasts until you lift it. In a bloc, the Economy seat decides.</p>
   <p>High taxes breed unrest. Unrest lowers income and makes regions break away as new nations, which their old ruler can't attack for 3 turns. Democracies face elections, monarchies succession crises, dictatorships coups. No attacks between nations before turn ${CEASEFIRE}.</p>`}
 function natCard(n,taken){const N=NAT[n],on=setup.nat===n;return `<button class="nat ${on?"on":""}" data-act="pickNat" data-id="${n}" ${taken?"disabled":""} style="--nc:${N.color}"><b>${N.name}</b><span>${{strong:"Strong",mid:"Middle",weak:"Weak, home defense bonus"}[N.tier]}</span><span>${GOVN[N.gov]}</span></button>`}
 function optToggle(k,label,desc){const on=!!setup.opts?.[k];return `<div class="opt"><div><b>${label}</b><p class="note">${desc}</p></div><button class="btn small ${on?"on":""}" data-act="opt" data-id="${k}" aria-pressed="${on}">${on?"On":"Off"}</button></div>`}
@@ -1586,7 +1626,7 @@ function setupHTML(){if(setup.opts&&setup.opts.allyPct==null)setup.opts.allyPct=
   ${previewRow(setup.opts)}
   ${mode==="solo"?`<h3>Choose your nation</h3><div class="nats">${natsForO(setup.opts).map(n=>natCard(n,taken.includes(n))).join("")}</div>`:`<p class="note">Everyone chooses a nation in the lobby. Up to 3 players can join.</p>`}
   <h3>Robot difficulty</h3><div class="seg">${["easy","normal","hard"].map(d=>`<button class="${setup.diff===d?"on":""}" data-act="diff" data-id="${d}">${d[0].toUpperCase()+d.slice(1)}</button>`).join("")}</div>
-  <h3>Game type</h3><div class="seg"><button class="${setup.opts?.lightning||setup.opts?.trial?"":"on"}" data-act="gtype" data-id="std">Standard</button><button class="${setup.opts?.lightning?"on":""}" data-act="gtype" data-id="lightning">Lightning</button><button class="${setup.opts?.trial?"on":""}" data-act="gtype" data-id="trial">Trial</button></div>${setup.opts?.trial?`<p class="note">Test build of a standard game. Blocs get five seats (adds Espionage and Majority Leader), see only the controls for the seats they hold, and pass laws by sway. The turn report only shows what involves you, your allies and your enemies, plus major world events.</p>`:""}
+  <h3>Game type</h3><div class="seg"><button class="${setup.opts?.lightning||setup.opts?.trial?"":"on"}" data-act="gtype" data-id="std">Standard</button><button class="${setup.opts?.lightning?"on":""}" data-act="gtype" data-id="lightning">Lightning</button><button class="${setup.opts?.trial?"on":""}" data-act="gtype" data-id="trial">Trial</button></div>${setup.opts?.trial?`<p class="note">A standard game with less on screen. In a bloc you only see the controls for the seats you hold, and Reports only show what involves you, your allies and your enemies, plus major world events.</p>`:""}
   ${setup.opts?.lightning?`<p class="note">${LT_TURNS} turns, then the highest score wins: 1 point per region and ${LT_CAP} more for each starting capital. Most soldiers breaks a tie. Attacks between nations from turn ${LT_CF}, and income is 1.5x. Build infantry, planes, ships and interceptors, and research tech tiers. No politics, nukes or coups.</p>`:""}
   ${(()=>{const hm=mode==="solo"?1:3,mx=robotMax(),rb=Math.min(setup.robots||4,mx);return `<h3>Robots</h3><div class="row"><input type="range" id="rbIn" min="1" max="${mx}" step="1" value="${rb}" aria-label="Robot nations" style="flex:1"><b id="rbV">${rb}</b></div>
   <p class="note" id="rbNote">${rbNote(rb)}</p>`})()}
@@ -1601,7 +1641,7 @@ function lobbyHTML(){const L=lobby||{},hosting=L.host===me,players=L.players||{}
   return `<header class="bar"><button class="btn small" data-act="leaveLobby">Leave</button><h2>Game ${esc(code)}</h2></header>
   ${hosting?`<div class="codebox">Share this code<br><b>${esc(code)}</b><div class="row"><button class="btn small" data-act="invite">Send invite link</button></div></div>`:""}
   <p class="note">${L.opts?.trial?"Trial mode. ":""}${L.opts?.big?`Mega map (${L.opts.fresh?"fresh":"standard"} world). `:L.opts?.grande?"Grande map. ":""}Robots: ${L.robots||3} (${esc(L.diff)}). ${L.opts?.lightning?`Lightning round: ${LT_TURNS} turns, highest score wins.`:`Advanced politics ${L.opts?.politics?"on":"off"}, nuclear weapons ${L.opts?.nukes?"on":"off"}.`} ${L.opts?.noAllies?"Alliances off.":`Alliances on, largest ${L.opts?.allyPct??33}% of nations.`} ${L.opts?.draft?`Territory draft${L.opts?.draftAny?", claim anywhere":""}.`:""}</p>
-  ${others.length?others.map(([u,n])=>`<p>${u===L.host?"The host":esc(L.leaders?.[u]||"Player")}: <b>${n?NAT[n].name:"choosing a nation…"}</b></p>`).join(""):`<p>Waiting for a friend to join…</p>`}${others.length<2?`<p class="note">Up to 3 players. ${others.length?"One more can still join.":""}</p>`:""}
+  ${others.length?others.map(([u,n])=>`<p>${u===L.host?"The host":esc(L.leaders?.[u]||"Player")}: <b>${n?NAT[n].name:"choosing a nation…"}</b>${hosting?` <button class="btn small" data-act="kick" data-id="${esc(u)}">Remove</button>`:""}</p>`).join(""):`<p>Waiting for a friend to join…</p>`}${others.length<2?`<p class="note">Up to 3 players. ${others.length?"One more can still join.":""}</p>`:""}
   ${hosting&&L.opts?.rps?`<p class="note">Rock paper scissors taunt: on. Only you can see this.</p>`:""}
   <h3>Your leader's name</h3><div class="row"><input id="leaderIn" maxlength="20" placeholder="Leader name" value="${esc(leaderDraft??L.leaders?.[me]??"")}" aria-label="Your leader's name"><button class="btn small" data-act="leaderName">${L.leaders?.[me]?"Saved":"Save"}</button></div>
   ${L.opts?.big?previewRow(L.opts):""}
@@ -1628,7 +1668,7 @@ function pickHTML(){const P=pickState();if(P.draft)return draftHTML(P);const tak
 /* ---------- game screen ---------- */
 function gameHTML(){if(!S)return `<p class="muted">Loading…</p>`;setMap(S);const n=S.nations[myNat];
   const pol=isPolicyTurn(S),inc=Math.round(income(S,myNat)),left=Math.floor(n.cash-spendQueued());
-  let h=`<header class="gbar" style="--nc:${NAT[myNat].color}"><div class="who"><span class="chip"></span><b>${NAT[myNat].name}</b><span class="ver">v27</span><span class="muted">${GOVN[n.gov]}</span></div>
+  let h=`<header class="gbar" style="--nc:${NAT[myNat].color}"><div class="who"><span class="chip"></span><b>${NAT[myNat].name}</b><span class="ver">v28</span><span class="muted">${GOVN[n.gov]}</span></div>
     <button class="quit" data-act="quitAsk" aria-label="Quit game">Quit</button><button class="mute" data-act="mute" aria-label="Sound settings">${muted?"🔇":"🔊"}</button>
     <div class="stats"><span>Turn <b>${S.turn}</b>${S.opts?.lightning?` of ${LT_TURNS}`:""}${pol?` <em class="tag">Policy</em>`:""}</span><span>Treasury <b>${left}</b></span><span>Income <b>+${inc}</b></span><span class="${n.unrest>70?"hot":""}">Unrest <b>${Math.round(n.unrest)}</b></span>${S.opts?.politics&&n.gov==="dem"&&n.fac?(()=>{const P=electionProjection(S,myNat);return `<span class="${P.you<50?"hot":""}">Polls <b>${P.you}%</b></span>`})():""}</div></header>`;
   if(S.over)h+=overHTML();
@@ -1655,6 +1695,7 @@ function gameHTML(){if(!S)return `<p class="muted">Loading…</p>`;setMap(S);con
   if(pol&&n.alive&&!S.over&&(n.forced>0||n.deposed))h+=`<div class="notice"><b>Policy year.</b> ${n.deposed?"The regime":"The opposition"} controls policy this term. You can't set taxes or the budget.</div>`;
   else if(pol&&n.alive&&!S.over&&canSeat("eco")&&!myOrders.some(o=>o.t==="policy"))h+=`<div class="notice"><b>Policy year.</b> Set taxes and your budget for the next 5 turns. You can't end the turn until you do.${tab!=="pol"?` <button class="btn small" data-act="tab" data-id="pol">Open policy</button>`:""}</div>`;
   {const sn=(S.sanctions?.[myNat]||[]).filter(x=>S.nations[x]?.alive);if(sn.length&&n.alive&&!S.over)h+=`<div class="warn"><b>You're under sanctions</b> from ${sn.map(x=>NAT[x].name).join(", ")}: −${sn.length*10}% income and +${sn.length*3} unrest every turn. No trade with them until it ends.</div>`}
+  {const em=embargoers(S,myNat);if(em.length&&n.alive&&!S.over)h+=`<div class="warn"><b>You're under embargo</b> from ${em.map(x=>esc(NAT[x].name)).join(", ")}. Your trade income is cut in half until it's lifted.</div>`}
   if(S.nations[myNat]?.bloc&&n.alive&&!S.over)h+=blocBar();
   h+=tab==="bloc"&&S.nations[myNat]?.bloc?blocTab():tab==="map"?mapTab():tab==="dip"?dipTab():tab==="spy"?spyTab():tab==="pol"?polTab():tab==="polit"&&S.opts?.politics?politicsTab():logTab();
   if(!S.over&&n.alive)h+=ordersHTML();
@@ -1670,7 +1711,7 @@ function gameHTML(){if(!S)return `<p class="muted">Loading…</p>`;setMap(S);con
     :`<p>You can rejoin from the menu with the same code.${lobby?.host===me?" You're the host: turns can't resolve while you're away.":""}</p><button class="btn primary wide" data-act="quitSave">Exit to menu</button>`}
     <button class="btn wide" data-act="quitCancel">Keep playing</button></div></div>`;
   if(sndOpen)h+=soundSheet();
-  if(results)h+=resultsHTML();if(confirmAtk)h+=confirmHTML();if(confirmNuke)h+=nukeConfirmHTML();
+  if(S.over){if(overOpen)h+=overSheet()}else if(results)h+=resultsHTML();if(confirmAtk)h+=confirmHTML();if(confirmNuke)h+=nukeConfirmHTML();
   return h}
 function winAlerts(){const out=[];for(const k in S.hold||{}){const ids=k.split("+"),left=WIN_HOLD-S.hold[k];if(ids.includes(myNat)||ids.includes(homeNat)){if(left>0)out.push({to:"all",text:`★ ${ids.length>1?"Your alliance holds":"You hold"} enough starting capitals to win. Keep them ${left===1?"one more turn":left+" more turns"} and the game is yours.`});continue}if(left>0)out.push({to:"all",text:`⚠ ${ids.map(x=>NAT[x]?.name).join(" and ")} ${ids.length>1?"hold":"holds"} enough starting capitals to win. ${left===1?"One more turn":left+" more turns"} and the game is theirs.`})}return out}
 function resultsHTML(){const re=mineRe(),L0=S.log.filter(l=>l.t===results&&(l.to==="all"||l.to===myNat||l.to===homeNat)),L=[...L0.filter(l=>isMine(l,re)||/^☢/.test(l.text)),...winAlerts()],hid=L0.length-L0.filter(l=>isMine(l,re)||/^☢/.test(l.text)).length;
@@ -1684,7 +1725,31 @@ function nukeConfirmHTML(){const r=confirmNuke,g=S.regions[r],o=g.owner;return `
 function confirmHTML(){const o=S.regions[confirmAtk.to].owner;return `<div class="sheet" role="dialog" aria-label="Confirm war"><div class="inner"><h2>Unprovoked war on ${NAT[o].name}?</h2>
   <p>You have no grounds for war with ${NAT[o].name}. Attacking ${REG[confirmAtk.to].n} declares war, and every nation except your ally will think less of you: relations drop one level with each of them.</p>
   <div class="row"><button class="btn" data-act="cancelAtk">Cancel</button><button class="btn primary" data-act="confirmAtk" style="flex:1">Declare war and attack</button></div></div></div>`}
-function overHTML(){const w=S.winner||[],won=w.includes(myNat);return `<div class="over ${won?"won":""}"><div class="banner">${won?"Victory":w.length?"Defeat":"Game over"}</div><p>${w.length?w.map(x=>NAT[x].name).join(" and ")+(S.opts?.lightning?(w.length>1?" share the lightning round.":" wins the lightning round."):(w.length>1?" rule the world together.":" rules the world.")):"No one prevailed."}</p>${S.winReason?`<p class="note">How it ended: ${esc(S.winReason)}.</p>`:""}${S.final?`<ol class="final">${S.final.map(x=>`<li><b>${esc(NAT[x.id].name)}</b> ${x.score} points <span class="note">(${x.regions} regions, ${x.caps} capitals, ${x.soldiers} soldiers)</span></li>`).join("")}</ol>`:""}<button class="btn primary" data-act="home">Back to menu</button></div>`}
+/* end of game: a full-screen summary first, then a small card above the map */
+let overOpen=true,partyFor=null;
+const overWon=()=>!!S?.over&&(S.winner||[]).includes(myNat);
+const nWord=(k,one,many)=>`${k} ${k===1?one:many||one+"s"}`;
+function overHead(){const w=S.winner||[],won=overWon();return `<div class="banner">${won?"Victory":w.length?"Defeat":"Game over"}</div><p>${w.length?w.map(x=>esc(NAT[x].name)).join(" and ")+(S.opts?.lightning?(w.length>1?" share the lightning round.":" wins the lightning round."):(w.length>1?" rule the world together.":" rules the world.")):"No one prevailed."}</p>${S.winReason?`<p class="note">How it ended: ${esc(S.winReason)}.</p>`:""}`}
+function overHTML(){return `<div class="over ${overWon()?"won":""}">${overHead()}<div class="row wrap" style="justify-content:center"><button class="btn small" data-act="overShow">Show results</button><button class="btn primary small" data-act="home">Back to menu</button></div></div>`}
+function didText(d,B,m){const out=[],K=[["land",k=>`brought ${nWord(k,"territory","territories")}`],["took",k=>`took ${k} as Military`],["deals",k=>nWord(k,"trade deal")],["emb",k=>nWord(k,"embargo","embargoes")],["allies",k=>nWord(k,"alliance")],["elec",k=>`${nWord(k,"election")} won`],["terms",k=>`${nWord(k,"tribute or peace deal")}`],["spy",k=>`${nWord(k,"spy mission")} pulled off`],["laws",k=>`${nWord(k,"law vote")} won`]];
+  for(const[k,f]of K)if(d?.[k])out.push(f(d[k]));return out.length?out.join(", "):"nothing recorded"}
+function overSheet(){const won=overWon(),id=S.nations[homeNat]?.inBloc&&S.nations[S.nations[homeNat].inBloc]?S.nations[homeNat].inBloc:myNat,a=S.stats?.[id]||{took:0,lost:0,wars:0,spyN:0,spyOk:0},b=a.battle,N=S.nations[id],B=N?.bloc;
+  const row=(k,v)=>`<div class="ostat"><span>${k}</span><b>${v}</b></div>`;
+  let h=`<div class="sheet full ${won?"won":"lost"}" role="dialog" aria-label="Game results"><div class="inner"><div class="over ${won?"won":""}">${overHead()}</div>
+    <h3>${esc(NAT[id].name)}</h3>${row("Turns played",Math.max(1,S.turn-1))}${row("Territories taken",a.took)}${row("Territories lost",a.lost)}${row("Wars won",a.wars)}${row("Spy missions",a.spyN?`${a.spyOk} of ${a.spyN} worked`:"none")}
+    ${b?`<div class="ostat big"><span>Biggest battle</span><b>${esc(REG[b.region]?.n||"")}, turn ${b.turn}</b><p class="note">${b.n} soldiers fought there. You ${b.won?"beat":"lost to"} ${esc(b.vs)}.</p></div>`:row("Biggest battle","none")}
+    ${S.statsFrom>1?`<p class="note">This game started on an older version, so these count from turn ${S.statsFrom}.</p>`:""}`;
+  if(B){const sw=sway(S,id);h+=`<h3>What each member did</h3>`+[...B.members].sort((x,y)=>(sw[y]||0)-(sw[x]||0)).map(m=>`<div class="ostat big" style="border-left:5px solid ${NAT[m].color}"><span><b>${esc(NAT[m].name)}</b>${m===homeNat?" (you)":""}</span><b>${Math.round((sw[m]||0)*100)}% sway</b><p class="note">${esc(didText(B.did?.[m],B,m))}</p></div>`).join("")}
+  if(S.final)h+=`<h3>Final scores</h3><ol class="final">${S.final.map(x=>`<li><b>${esc(NAT[x.id].name)}</b> ${x.score} points <span class="note">(${x.regions} regions, ${x.caps} capitals, ${x.soldiers} soldiers)</span></li>`).join("")}</ol>`;
+  return h+`<button class="btn wide" data-act="overHide">See the final map</button><button class="btn primary wide" data-act="home">Back to menu</button></div></div>`}
+/* confetti lives outside #app so redraws don't restart it */
+function confettiStop(){const c=$("#confetti");if(c)c.remove()}
+function confetti(cols){confettiStop();if(window.matchMedia?.("(prefers-reduced-motion:reduce)").matches)return;const c=document.createElement("canvas");c.id="confetti";document.body.appendChild(c);const x=c.getContext("2d"),d=Math.min(2,window.devicePixelRatio||1),W=innerWidth,H=innerHeight;c.width=W*d;c.height=H*d;x.scale(d,d);
+  const P=Array.from({length:170},(_,i)=>{const side=i%3;return{x:side===0?-10:side===1?W+10:Math.random()*W,y:side===2?-20-Math.random()*H*.8:H*.75,vx:side===0?3+Math.random()*7:side===1?-3-Math.random()*7:(Math.random()-.5)*2,vy:side===2?1+Math.random()*2:-9-Math.random()*9,s:6+Math.random()*7,r:Math.random()*6.3,vr:(Math.random()-.5)*.3,w:Math.random()*6.3,c:cols[i%cols.length]}});
+  const t0=performance.now();let last=t0;const step=t=>{if(!c.isConnected)return;const k=Math.min(3,(t-last)/16.7);last=t;const age=(t-t0)/1000;x.clearRect(0,0,W,H);x.globalAlpha=age>5?Math.max(0,1-(age-5)/1.5):1;let live=0;
+    for(const p of P){p.vy=Math.min(3.2,p.vy+.22*k);p.vx*=Math.pow(.985,k);p.w+=.08*k;p.x+=(p.vx+Math.sin(p.w)*.8)*k;p.y+=p.vy*k;p.r+=p.vr*k;if(p.y>H+20)continue;live++;x.save();x.translate(p.x,p.y);x.rotate(p.r);x.fillStyle=p.c;x.fillRect(-p.s/2,-p.s/4*Math.abs(Math.cos(p.w))-1,p.s,p.s/2*Math.abs(Math.cos(p.w))+2);x.restore()}
+    if(live&&age<6.5)requestAnimationFrame(step);else c.remove()};requestAnimationFrame(step)}
+function overCheck(){if(screen!=="game"||!S?.over){partyFor=null;overOpen=true;confettiStop();return}if(partyFor===S.turn)return;partyFor=S.turn;if(overWon()){const cs=[...(S.winner||[]).flatMap(w=>[NAT[w].color,...(S.nations[w].bloc?.members||[]).map(m=>NAT[m].color)]),"#E8B93C","#F4E3A1","#ffffff"];confetti(cs)}}
 /* the nation a starting capital belongs to */
 const capNat=c=>Object.keys(S.nations).find(k=>!S.nations[k].bloc&&!S.nations[k].rogue&&NAT[k]?.home===c)||NATS.find(k=>NAT[k].home===c);
 /* starting capitals as a collapsed table: your capitals first, then grouped by holder; the dot is the holder's color */
@@ -1697,10 +1762,11 @@ function capsLine(){if(S.opts?.lightning){return `<p class="note">Each starting 
   const mine=S.caps.filter(c=>S.regions[c].owner===myNat).length,G=allianceOf(S,myNat),gm=G?G.members.filter(x=>S.nations[x]?.alive):[],al=gm.length>1?gm.filter(x=>x!==myNat):null,ok=G&&S.turn-G.since>=10,ours=G?S.caps.filter(c=>gm.includes(S.regions[c].owner)).length:0;
   const myHold=S.hold?.[myNat]||0,pairHold=G?(S.hold?.[gm.join("+")]||0):0;
   const need=capsNeed(S);
-  let goal=myHold?`You hold enough capitals. Keep them ${3-myHold} more turn${3-myHold>1?"s":""} to win.`:`You hold ${mine} of ${S.caps.length} starting capitals. To win, hold ${need===S.caps.length?"all of them":need} for 3 turns${mine<need?` (${need-mine} more to capture)`:""}.`;
-  if(al)goal+=pairHold?` With ${al.map(x=>NAT[x].name).join(" and ")}: hold ${3-pairHold} more turn${3-pairHold>1?"s":""} for a shared win.`:` Together with ${al.map(x=>NAT[x].name).join(" and ")} you hold ${ours}${ok?"":` (a shared win needs 10 turns of alliance, you're at ${S.turn-G.since})`}.`;
+  let goal=myHold?`You hold enough capitals. Keep them ${WIN_HOLD-myHold} more turn${WIN_HOLD-myHold>1?"s":""} to win.`:`You hold ${mine} of ${S.caps.length} starting capitals. To win, hold ${need===S.caps.length?"all of them":need} for ${WIN_HOLD} turns${mine<need?` (${need-mine} more to capture)`:""}.`;
+  if(al)goal+=pairHold?` With ${al.map(x=>NAT[x].name).join(" and ")}: hold ${WIN_HOLD-pairHold} more turn${WIN_HOLD-pairHold>1?"s":""} for a shared win.`:` Together with ${al.map(x=>NAT[x].name).join(" and ")} you hold ${ours}${ok?"":` (a shared win needs 10 turns of alliance, you're at ${S.turn-G.since})`}.`;
   const hk=Object.entries(S.hold||{}).filter(([k])=>!k.split("+").includes(myNat));
-  return `<p class="goal">${goal}</p>${capsTable()}${hk.length?`<p class="warn small">${hk.map(([k,v])=>k.split("+").map(x=>NAT[x].name).join(" and ")+` ${k.includes("+")?"hold":"holds"} enough capitals. They win in ${3-v} turn${3-v>1?"s":""}.`).join(" ")}</p>`:""}`}
+  if(S.over)return capsTable();
+  return `<p class="goal">${goal}</p>${capsTable()}${hk.length?`<p class="warn small">${hk.map(([k,v])=>k.split("+").map(x=>NAT[x].name).join(" and ")+` ${k.includes("+")?"hold":"holds"} enough capitals. They win in ${WIN_HOLD-v} turn${WIN_HOLD-v>1?"s":""}.`).join(" ")}</p>`:""}`}
 function mapTab(){let h=capsLine()+mapSVG()+(S.opts?.big&&S.opts?.fresh?`<p class="note">World code <b>${S.opts.seed}</b> <button class="btn small" data-act="copySeed">Copy code</button></p>`:"")+`<p class="legend"><span>★ capital</span><span>☆ starting capital</span><span><span style="color:#E08A2B">★</span> breakaway capital (doesn't count to win)</span><span>🛡 defenses</span><span>⚑ allied soldiers</span><span>shared border: land route</span><span>dashed line: sea lane</span>${Object.keys(geoOf(S).paths).some(k=>!S.regions[k])?"<span>gray land: unclaimed this game</span>":""}<span>drag the map; turn your phone sideways for full screen</span><span class="lw">red edge: at war</span>${rogues(S).length?"<span>black: rogue state, at war with everyone</span>":""}</p>`;
   if(!sel)return h+`<p class="note">Tap a region.</p>`;
   const g=S.regions[sel],own=g.owner,{v}=visible(S,myNat),see=v.has(sel)||own===myNat,n=S.nations[myNat];
@@ -1746,7 +1812,7 @@ function offerHTML(o){const n=S.nations[myNat],r=myOrders.find(x=>x.t==="resp"&&
   const F=NAT[o.from].name;let what,btns;
   if(o.kind==="ally"){what="proposes an alliance.";btns=btn("accept","Accept")+btn("decline","Decline")}
   else if(o.kind==="trade"){what="offers a trade deal (+income for both).";btns=btn("accept","Accept")+btn("decline","Decline")}
-  else if(o.kind==="blocForm"){what=`proposes merging your nations into a permanent bloc. Land, soldiers and money are shared, and power splits into Military, Economy and Diplomacy seats that rotate every turn. There's no leaving.`;btns=btn("accept","Merge")+btn("decline","Decline")}
+  else if(o.kind==="blocForm"){what=`proposes merging your nations into a permanent bloc. Land, soldiers and money are shared, and power splits into ${fiveOn(S)?"five":"three"} seats that rotate every turn. There's no leaving.`;btns=btn("accept","Merge")+btn("decline","Decline")}
   else if(o.kind==="blocInvite"){what=`invites you to join its bloc for good. You'd share its land and money and take seats by sway. Its members can still veto your entry next turn.`;btns=btn("accept","Join")+btn("decline","Decline")}
   else if(o.kind==="blocAsk"){what=`asks to join your bloc for good. If you accept, the other members can veto it next turn.`;btns=btn("accept","Accept")+btn("decline","Decline")}
   else if(o.kind==="peace"){what=`offers peace: ${termsFor(o,myNat)}.`;btns=btn("accept","Accept")+btn("decline","Decline")+`</div><div class="row wrap">${peaceSelect("ctr-"+o.id,myNat,o.from)}`+btn("counter","Counter")}
@@ -1782,21 +1848,21 @@ function offerHTML(o){const n=S.nations[myNat],r=myOrders.find(x=>x.t==="resp"&&
   return `<div class="offer" style="--nc:${NAT[o.from].color}"><p><b>${F}</b> ${what}</p><div class="row wrap">${btns}</div><p class="note">Unanswered offers count as declined when the turn ends.</p></div>`}
 /* ---------- bloc screens ---------- */
 function blocNeeds(){const n=S.nations[myNat],B=n?.bloc;if(!B||!homeNat)return false;
-  if(trialOn(S)&&B.lawVote&&B.lawVote.by!==homeNat&&!myOrders.some(o=>o.t==="lawVote"))return true;
+  if(fiveOn(S)&&B.lawVote&&B.lawVote.by!==homeNat&&!myOrders.some(o=>o.t==="lawVote"))return true;
   return !!(B.vote&&B.vote.need.includes(homeNat)&&!myOrders.some(o=>o.t==="blocVote"))||(B.motions||[]).some(M=>M.by!==homeNat&&!myOrders.some(o=>o.t==="blocVeto"&&o.id===M.id))}
 function blocBar(){const B=S.nations[myNat].bloc,ms=mySeats();
-  if(trialOn(S)){const N=S.nations[myNat],wars=alive(S).filter(x=>atWar(S,myNat,x)),al=alliesOf(S,myNat),L=N.laws||[],nm=x=>NAT[x].name;
+  if(fiveOn(S)){const N=S.nations[myNat],wars=alive(S).filter(x=>atWar(S,myNat,x)),al=alliesOf(S,myNat),L=N.laws||[],nm=x=>NAT[x].name;
     return `<div class="notice small bloc"><div><b>${esc(NAT[myNat].name)}</b> · You hold ${ms.length?ms.map(x=>SEATN[x]).join(" and "):"no seat"} this turn.${blocNeeds()?` <b>A vote needs you.</b>`:""}<br><span class="note">At war: ${wars.length?wars.map(nm).join(", "):"none"} · Allies: ${al.length?al.map(nm).join(", "):"none"} · Laws: ${L.length?L.map(k=>LAWS[k].n).join(", "):"none"}${N.bondDebt>0?` · Bond debt ${Math.round(N.bondDebt)}`:""}</span></div>${tab!=="bloc"?`<button class="btn small" data-act="tab" data-id="bloc">Bloc</button>`:""}</div>`}
   return `<div class="notice small bloc"><div><b>${esc(NAT[myNat].name)}</b> · ${ms.length?`You hold ${ms.map(x=>SEATN[x]).join(" and ")} this turn`:`You sit out this turn and can send ${OUT_SPY} spy`}. Seats rotate every turn.${blocNeeds()?` <b>A vote needs you.</b>`:""}</div>${tab!=="bloc"?`<button class="btn small" data-act="tab" data-id="bloc">Bloc</button>`:""}</div>`}
 function blocTab(){const n=S.nations[myNat],B=n.bloc,sw=sway(S,myNat),me=homeNat,qp=myOrders.find(o=>o.t==="blocPref")?.order,pref=qp||blocPref(S,myNat,me);let h=`<h3>${esc(n.bname)}</h3>`;
-  h+=trialOn(S)?`<p class="note">A permanent bloc. Land, soldiers and money are shared. Power is split into five seats that rotate every turn, and nobody holds the same seat two turns in a row. You only see the controls for the seats you hold. Sway is earned by what each member does, and it decides vetoes and law votes. The bloc wins like an alliance: hold ${capsNeed(S)} of the ${S.caps.length} starting capitals for 3 turns.</p>`:`<p class="note">A permanent bloc. Land, soldiers and money are shared. Power is split into three seats that rotate every turn, and nobody holds the same seat two turns in a row. With 4 or 5 members, the ones without a seat sit out and can each send ${OUT_SPY} spy, paid by the bloc. Sway is earned: the land you brought in, regions taken while you held Military, and points for trade deals (Economy), elections and alliances (Diplomacy), tribute and peace terms (Military), and successful spy missions. Members holding over half the sway can veto a war declaration, a peace offer or a new member. The bloc wins like an alliance: hold ${capsNeed(S)} of the ${S.caps.length} starting capitals for 3 turns.</p>`;
+  h+=fiveOn(S)?`<p class="note">A permanent bloc. Land, soldiers and money are shared. Power is split into five seats that rotate every turn. Everyone always has at least one, and nobody holds the same seat three turns in a row.${trialOn(S)?" You only see the controls for the seats you hold.":""} Sway is earned by what each member does, and it decides vetoes and law votes. The bloc wins like an alliance: hold ${capsNeed(S)} of the ${S.caps.length} starting capitals for ${WIN_HOLD} turns.</p>`:`<p class="note">A permanent bloc. Land, soldiers and money are shared. Power is split into three seats that rotate every turn, and nobody holds the same seat two turns in a row. With 4 or 5 members, the ones without a seat sit out and can each send ${OUT_SPY} spy, paid by the bloc. Sway is earned: the land you brought in, regions taken while you held Military, and points for trade deals (Economy), elections and alliances (Diplomacy), tribute and peace terms (Military), and successful spy missions. Members holding over half the sway can veto a war declaration, a peace offer or a new member. The bloc wins like an alliance: hold ${capsNeed(S)} of the ${S.caps.length} starting capitals for ${WIN_HOLD} turns.</p>`;
   if(B.vote){const mine=B.vote.need.includes(me),q=myOrders.find(o=>o.t==="blocVote");
     h+=`<div class="offer" style="--nc:${n.bcolor}"><p><b>Name vote:</b> ${B.vote.rename?"rename the bloc to":"call the bloc"} <b>${esc(B.vote.name)}</b>?</p>${mine?`<div class="row wrap"><button class="btn small ${q?.yes?"on":""}" data-act="blocVote" data-id="${B.vote.id}" data-v="1">Approve</button><button class="btn small ${q&&!q.yes?"on":""}" data-act="blocVote" data-id="${B.vote.id}" data-v="0">Reject</button></div><p class="note">No answer counts as approval. ${B.vote.rename?"If anyone rejects, the name stays.":"If anyone rejects, a new name is proposed."}</p>`:`<p class="note">Waiting on the other members.</p>`}</div>`}
   for(const M of B.motions||[]){const q=myOrders.find(o=>o.t==="blocVeto"&&o.id===M.id),can=M.by!==me;
     h+=`<div class="offer" style="--nc:${n.bcolor}"><p><b>Motion:</b> ${esc(NAT[M.by].name)} moved to ${esc(MOTION_TXT(S,M))}.</p>${can?`<div class="row wrap"><button class="btn small danger ${q?.veto?"on":""}" data-act="blocVeto" data-id="${M.id}" data-v="1">Veto</button><button class="btn small ${q&&!q.veto?"on":""}" data-act="blocVeto" data-id="${M.id}" data-v="0">Let it pass</button></div><p class="note">Your sway: ${Math.round((sw[me]||0)*100)}%. It's blocked if vetoes add up to more than 50%. No answer lets it pass.</p>`:`<p class="note">Your motion. The others can veto it this turn.</p>`}</div>`}
   h+=`<h3>Members</h3>`+B.members.map(m=>{const st=seatList(S).filter(x=>B.seats[x]===m),N=S.nations[m];return `<div class="br bm" style="--nc:${NAT[m].color}"><span><b>${esc(NAT[m].name)}</b>${m===me?" (you)":N?.human?" (human)":""}</span><span class="note">${st.length?st.map(x=>SEATN[x]).join(", "):(B.out||[]).includes(m)?"sits out, spies":"no seat"}</span><b>${Math.round((sw[m]||0)*100)}%</b></div>`}).join("");
-  h+=`<p class="note">${trialOn(S)?"Seats rotate every turn. With fewer than 5 members, some hold two seats.":"Seats rotate every turn. With 2 members, one holds two seats and they swap each turn."}</p><h3>Seats</h3>`+seatList(S).map(x=>`<p class="small"><b>${SEATN[x]}</b>: ${(trialOn(S)?SEAT_DESC_T:SEAT_DESC)[x]}. <span class="muted">Held by ${esc(NAT[B.seats[x]].name)}${B.seats[x]===me?" (you)":""}.</span></p>`).join("");
-  if(trialOn(S))h+=lawsHTML();
+  h+=`<p class="note">${fiveOn(S)?"Seats rotate every turn. With fewer than 5 members, some hold two seats.":"Seats rotate every turn. With 2 members, one holds two seats and they swap each turn."}</p><h3>Seats</h3>`+seatList(S).map(x=>`<p class="small"><b>${SEATN[x]}</b>: ${(fiveOn(S)?SEAT_DESC_T:SEAT_DESC)[x]}. <span class="muted">Held by ${esc(NAT[B.seats[x]].name)}${B.seats[x]===me?" (you)":""}.</span></p>`).join("");
+  if(fiveOn(S))h+=lawsHTML();
   if(!B.vote){const qr=myOrders.find(o=>o.t==="blocRename");h+=`<h3>Rename</h3><div class="row wrap"><input id="blocNm" class="txt" maxlength="32" placeholder="New name" value="${qr?esc(qr.name):""}"><button class="btn small ${qr?"on":""}" data-act="blocRename">${qr?"✓ Proposed":"Propose"}</button></div>`}
   return h}
 function lawsHTML(){const n=S.nations[myNat],B=n.bloc,me=homeNat,L=n.laws||[],V=B.lawVote;let h=`<h3>Laws (${L.length} of ${LAW_CAP})</h3>`;
@@ -1806,10 +1872,10 @@ function lawsHTML(){const n=S.nations[myNat],B=n.bloc,me=homeNat,L=n.laws||[],V=
   if(canSeat("leg")){const qp=myOrders.find(o=>o.t==="lawProp");
     h+=`<h3>Propose a law</h3><p class="note">As Majority Leader you put one law a turn to a vote. Members vote next turn, and it passes with more than half the sway.</p>`;
     if(V)h+=`<p class="note">A vote is open. New proposals wait until it closes.</p>`;
-    else h+=Object.entries(LAWS).map(([k,x])=>{const on=L.includes(k),ok=on||L.length<LAW_CAP,sel=qp&&qp.law===k;return `<div class="br"><span><b>${x.n}</b><br><span class="note">${x.d}</span></span><button class="btn small ${sel?"on":""}" data-act="lawProp" data-id="${k}" data-v="${on?"repeal":"enact"}" ${ok?"":"disabled"}>${sel?"✓ ":""}${on?"Repeal":"Enact"}</button></div>`}).join("")+(L.length>=LAW_CAP?`<p class="note">${LAW_CAP} laws are in force. Repeal one to make room.</p>`:"")}
+    else h+=Object.entries(LAWS).map(([k,x])=>{const on=L.includes(k),ok=on||L.length<LAW_CAP,sel=qp&&qp.law===k;return `<div class="br law"><span><b>${x.n}</b><br><span class="note">${x.d}</span></span><button class="btn small ${sel?"on":""}" data-act="lawProp" data-id="${k}" data-v="${on?"repeal":"enact"}" ${ok?"":"disabled"}>${sel?"✓ ":""}${on?"Repeal":"Enact"}</button></div>`}).join("")+(L.length>=LAW_CAP?`<p class="note">${LAW_CAP} laws are in force. Repeal one to make room.</p>`:"")}
   return h}
 /* trial: hide controls for seats you don't hold */
-const ACT_SEAT={addMove:"mil",airStrike:"mil",airlift:"mil",attack:"mil",cancelAtk:"mil",confirmAtk:"mil",nukeAsk:"mil",confirmNuke:"mil",focus:"mil",milBuy:"mil",milFund:"mil",missile:"mil",move:"mil",mslBuy:"mil",mslToggle:"mil",nukeBuild:"mil",nukeScrap:"mil",nukeStrike:"mil",nukeTest:"mil",nukeToggle:"mil",nukeAnnounce:"mil",recruit:"mil",surrender:"mil",capital:"eco",policy:"eco",savePol:"eco",askFunds:"eco",spy:"spy",spyDistrust:"spy",gift:"dip",a5:"dip",resp:"dip",npt:"dip",sanction:"dip",pol:"dip",polact:"dip",polNone:"dip",party:"dip",renameAlliance:"dip",sacrifice:"dip",jwBase:"dip",jwFunds:"dip",evresp:"dip"};
+const ACT_SEAT={addMove:"mil",airStrike:"mil",airlift:"mil",attack:"mil",cancelAtk:"mil",confirmAtk:"mil",nukeAsk:"mil",confirmNuke:"mil",focus:"mil",milBuy:"mil",milFund:"mil",missile:"mil",move:"mil",mslBuy:"mil",mslToggle:"mil",nukeBuild:"mil",nukeScrap:"mil",nukeStrike:"mil",nukeTest:"mil",nukeToggle:"mil",nukeAnnounce:"mil",recruit:"mil",surrender:"mil",capital:"eco",policy:"eco",savePol:"eco",embSet:"eco",askFunds:"eco",spy:"spy",spyDistrust:"spy",gift:"dip",a5:"dip",resp:"dip",npt:"dip",sanction:"dip",pol:"dip",polact:"dip",polNone:"dip",party:"dip",renameAlliance:"dip",sacrifice:"dip",jwBase:"dip",jwFunds:"dip",evresp:"dip"};
 function hideSeatless(){if(!S||!trialOn(S)||!inMyBloc())return;const box=new Set();
   for(const el of app.querySelectorAll("[data-act]")){const a=el.dataset.act,s2=a==="dip"?seatOf({t:"dip",kind:el.dataset.k},S):ACT_SEAT[a];if(s2&&!canSeat(s2)){el.style.display="none";let c=el.parentElement;while(c&&c!==app){if(c.matches(".row,.gift,.notice,.offer"))box.add(c);c=c.parentElement}}}
   for(const c of box)if(![...c.querySelectorAll("[data-act]")].some(e=>e.style.display!=="none"))c.style.display="none"}
@@ -1844,14 +1910,14 @@ function dipTab(){const n=S.nations[myNat];let h="";const offs=S.offers.filter(o
       +(S.opts?.nukes&&N.nuke&&(S.nations[myNat].intel?.[o]||0)>=S.turn?`<p class="note">Intel on nuclear ambitions: ${N.nuke.done?`${N.nuke.bombs} bomb${N.nuke.bombs===1?"":"s"}${N.nuke.public?"":" (secret)"}`:N.nuke.on||N.nuke.progress>0?`program ${N.nuke.on?"running":"paused"}, ${N.nuke.progress} of ${NUKE_TURNS} turns done`:"no program"}${inNPT(S,o)?", treaty signer":""}.</p>`:""):"";
     h+=`<div class="ncard" style="--nc:${NAT[o].color}"><div class="nhead"><b>${NAT[o].name}</b><span class="muted">${GOVN[N.gov]}${N.human?", human":""}</span>${relBadge(o)}</div>
       ${(S.sanctions?.[o]||[]).filter(x=>S.nations[x]?.alive).length?`<p class="warn small">Sanctioned by: ${(S.sanctions[o]).filter(x=>S.nations[x]?.alive).map(x=>NAT[x].name).join(", ")}.</p>`:""}
-      <p class="note">${N.bloc?`Bloc of ${N.bloc.members.map(m=>NAT[m].name).join(", ")}. `:""}${hasPublicBomb(S,o)?`☢ Nuclear power (${N.nuke.bombs} bomb${N.nuke.bombs>1?"s":""}). `:S.opts?.nukes&&knownProgram(S,o)?"☢ Known nuclear program. ":""}${S.opts?.nukes&&inNPT(S,o)?"Treaty signer. ":""}${allianceOf(S,o)?`Member of ${esc(allyName(S,allianceOf(S,o)))} (${alliesOf(S,o).map(x=>NAT[x].name).join(", ")}).`:"No alliance."}${grounds&&R.level>-2?` You have grounds for war until turn ${rel(S,myNat,o).griev[myNat]+3}.`:""}${N.tradeBlock>S.turn?" Trade income frozen.":""}</p>${info}<div class="row wrap">`;
+      <p class="note">${N.bloc?`Bloc of ${N.bloc.members.map(m=>NAT[m].name).join(", ")}. `:""}${hasPublicBomb(S,o)?`☢ Nuclear power (${N.nuke.bombs} bomb${N.nuke.bombs>1?"s":""}). `:S.opts?.nukes&&knownProgram(S,o)?"☢ Known nuclear program. ":""}${S.opts?.nukes&&inNPT(S,o)?"Treaty signer. ":""}${allianceOf(S,o)?`Member of ${esc(allyName(S,allianceOf(S,o)))} (${alliesOf(S,o).map(x=>NAT[x].name).join(", ")}).`:"No alliance."}${embargoers(S,o).length?` Under embargo from ${embargoers(S,o).map(x=>NAT[x].name).join(", ")}: half trade income.`:""}${grounds&&R.level>-2?` You have grounds for war until turn ${rel(S,myNat,o).griev[myNat]+3}.`:""}${N.tradeBlock>S.turn?" Trade income frozen.":""}</p>${info}<div class="row wrap">`;
     if(R.level===2&&alive(S).some(x=>atWar(S,myNat,x)))h+=`<span class="note">Ask for war money:</span>${[2,4,6,8,10].map(a=>`<button class="btn small ${myOrders.some(x=>x.t==="dip"&&x.kind==="askFunds"&&x.target===o&&x.amount===a)?"on":""}" data-act="askFunds" data-id="${o}" data-n="${a}">${a}</button>`).join("")}</div><div class="row wrap">`;
     if(S.opts?.nukes&&knownBombs(S,o)){const inS=(S.sanctions?.[o]||[]).includes(myNat),qs=myOrders.find(x=>x.t==="sanction"&&x.target===o);h+=`<button class="btn small ${qs?"on":""}" data-act="sanction" data-id="${o}" data-v="${inS?0:1}">${qs?"✓ ":""}${inS?"Leave sanctions":"Join sanctions"}</button><span class="note">${(S.sanctions?.[o]||[]).length} nation(s) sanctioning. Each costs them 10% income and +3 unrest a turn. Joining cancels your trade with them. Ends when they dismantle and sign the treaty.</span></div><div class="row wrap">`}
     if(R.level===-2)h+=peaceSelect("terms-"+o,myNat,o)+b("peace","Offer peace");
     else{if(R.level===2)h+=b("breakAlly","Break alliance")+blocButton(o,R);else if(maxAlliance(S)>=2){const gA=allianceOf(S,myNat),gB=allianceOf(S,o),lbl=gA?"Invite to our alliance":gB?"Ask to join their alliance":"Propose alliance";
         const why=R.level<1?"needs Positive relations":!R.trade?"needs a trade deal":gA&&gB?"you're both in other alliances":(gA||gB)&&(gA||gB).members.length>=maxAlliance(S)?`${gA?"our":"their"} alliance is full (max ${maxAlliance(S)})`:"";
         h+=b("ally",why?`${lbl} (${why})`:lbl,!why)}
-      if(R.trade)h+=b("cancelTrade","Cancel trade");else h+=b("trade",sanctionPair(S,myNat,o)?"Trade deal (sanctions)":"Trade deal",R.level>=0&&!sanctionPair(S,myNat,o));
+      if(R.trade)h+=b("cancelTrade","Cancel trade");else h+=b("trade",embPair(S,myNat,o)?"Trade deal (embargo)":sanctionPair(S,myNat,o)?"Trade deal (sanctions)":"Trade deal",R.level>=0&&!noTrade(S,myNat,o));
       h+=`</div>${giftRow(o,R)}<div class="row wrap">`;
       if(R.level<2&&grounds&&!canDeclare(S,myNat,o))h+=`</div><div class="row wrap"><button class="btn small" disabled>Declare war (${R.truce>0?`truce, ${R.truce} turn${R.truce>1?"s":""}`:S.turn<cf(S)?`ceasefire until turn ${cf(S)}`:"not now"})</button>`;
       if((S.sanctions?.[myNat]||[]).includes(o))h+=`</div><div class="row wrap">`+b("liftSanctions","Ask them to lift sanctions")+`<span class="note">They agree 1 time in 3.</span>`;
@@ -1861,6 +1927,7 @@ function dipTab(){const n=S.nations[myNat];let h="";const offs=S.offers.filter(o
       if(canThreat)h+=`</div><div class="row wrap"><label class="chk"><input type="checkbox" id="thr-${o}" ${myOrders.some(x=>x.t==="dip"&&x.target===o&&x.threat)?"checked":""}> ☢ Back my demands with a nuclear threat</label><span class="note">They give in ${Math.round(caveOdds(S,myNat)*100)}% of the time, however strong they are. Every non-allied nation drops 1 level with you. If they refuse, you strike or back down (+5 unrest).</span>`;
       if(R.level<2){h+=`</div><div class="row wrap"><select id="trib-${o}" aria-label="Tribute demand">${TRIB_PCTS.map(p=>`<option value="${p}">${p}% of their treasury</option>`).join("")}${owned(S,o).filter(r=>r!==N.capital).map(r=>`<option value="r:${r}">${REG[r].n} (pop ${S.regions[r].pop})</option>`).join("")}</select>`+b("tribute","Demand");
 }}
+    if(embOn(S)&&n.alive&&R.level<2){const mine=n.emb===o;h+=`</div><div class="row wrap">`+(mine?b("liftEmbargo","Lift embargo"):b("embargo","Embargo"))+`<span class="note">${mine?`In place since turn ${n.embSince}.`:`Halves their trade income${R.trade?", ends your trade deal":""}${R.level>-1?" and drops relations one level":""}.${n.emb?` Replaces your embargo on ${esc(NAT[n.emb].name)}.`:""}`}</span>`}
     h+=`</div></div>`}
   if(goneN)h+=`<details class="gone" data-rk="gone" ${rptOpen.gone?"open":""}><summary>Gone (${goneN})</summary>${gone}</details>`;
   if(n.alive&&alive(S).some(x=>atWar(S,myNat,x))){const qs=myOrders.find(x=>x.t==="surrender"),qc=myOrders.find(x=>x.t==="sacrifice"),ok=sacrificeOk(S,myNat),others=alive(S).filter(x=>x!==myNat);
@@ -1870,7 +1937,7 @@ function dipTab(){const n=S.nations[myNat];let h="";const offs=S.offers.filter(o
   return h}
 function spyTab(){const n=S.nations[myNat],others=alive(S).filter(x=>x!==myNat),left=Math.floor(n.cash-spendQueued());
   const intel=Object.entries(n.intel).filter(([,t])=>t>=S.turn);
-  return `${inMyBloc()&&!mySeats().length?`<p class="notice small">You sit out this turn. You can send ${OUT_SPY} spy, paid from the bloc's money; a successful mission earns you sway.</p>`:""}<h3>Send a spy</h3><p class="note">Each mission costs ${COST.spy}. About 1 in 3 succeed. Of the failures, 1 in 3 get caught, and the target learns who sent them. Successful missions stay anonymous. Up to ${SPY_CAP} spies per nation per turn; spies count toward your ${actCap(S,myNat)} troop and spy orders (${actionCount()} used).</p>
+  return `${inMyBloc()&&fiveOn(S)&&!canSeat("spy")?`<p class="notice small">${esc(NAT[S.nations[myNat].bloc.seats.spy].name)} holds the Espionage seat and sends spies this rotation.</p>`:""}${inMyBloc()&&!mySeats().length?`<p class="notice small">You sit out this turn. You can send ${OUT_SPY} spy, paid from the bloc's money; a successful mission earns you sway.</p>`:""}<h3>Send a spy</h3><p class="note">Each mission costs ${COST.spy}. About 1 in 3 succeed. Of the failures, 1 in 3 get caught, and the target learns who sent them. Successful missions stay anonymous. Up to ${SPY_CAP} spies per nation per turn; spies count toward your ${actCap(S,myNat)} troop and spy orders (${actionCount()} used).</p>
   <label>Target<select id="spyT">${others.map(o=>`<option value="${o}">${NAT[o].name}</option>`).join("")}</select></label>
   <label>Mission<select id="spyM">${Object.entries(MISSIONS).filter(([k])=>k!=="distrust").map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
   <p class="note">Steal intel: see their treasury and every region for 3 turns. Sabotage troops: destroy 25% in their biggest region. Sabotage economy: they lose 5–30% of that turn's income (savings are safe). Stir unrest: +20 unrest, can trigger crises, coups and revolutions. Rig election: flips their next election.</p>
@@ -1896,7 +1963,7 @@ function polTab(){const n=S.nations[myNat],pol=isPolicyTurn(S),q=myOrders.find(o
   if(q)h+=`<p class="notice small">✓ Policy set for this term: tax ${q.tax}%, ${K.map(k=>q.budget[k]+"% "+{troops:"troops",def:"defenses",infra:"infrastructure",prop:"propaganda"}[k]).join(", ")}.</p>`;
   if(!locked&&dr&&!q)h+=`<p class="warn small">Not saved yet. Tap Set policy to lock these numbers in.</p>`;else if(!locked&&dr&&q&&(dr.tax!==q.tax||["troops","def","infra","prop"].some(k=>dr.budget[k]!==q.budget[k])))h+=`<p class="warn small">Changed since you saved. Tap Update policy to lock these in.</p>`;
   if(!locked)h+=`<p class="warn small" id="overmsg" ${alloc>100?"":"hidden"}>Allocations can't exceed 100%.</p><button class="btn primary wide" id="savePol" data-act="savePol" ${alloc>100?"disabled":""}>${q?"Update policy":"Set policy for this term"}</button>`;
-  h+=militaryCard()+nukeCard()+missileCard();
+  h+=embargoCard()+militaryCard()+nukeCard()+missileCard();
   h+=`<h3>Recruit from treasury</h3><p class="note">Spend saved money on extra troops right now, on top of your budget. They appear in the region you pick, cost ${COST.troop} each, and come out of your population for good.</p><div class="row wrap"><select id="recR" aria-label="Where to place recruits">${owned(S,myNat).map(r=>`<option value="${r}" ${r===(n.defFocus||n.capital)?"selected":""}>${REG[r].n}</option>`).join("")}</select><select id="rec" aria-label="How many"><option>5</option><option>10</option><option>20</option></select><button class="btn small" data-act="recruit">Recruit</button></div>${(()=>{const r=myOrders.find(o=>o.t==="recruit");return r?`<p class="notice small">✓ Recruiting ${r.n} in ${REG[r.region]?.n||"your rally point"} this turn.</p>`:""})()}`;
   return h}
 function bar(v,cls=""){return `<span class="bar ${cls}"><span style="width:${clamp(v,0,100)}%"></span></span>`}
@@ -1958,6 +2025,11 @@ function militaryCard(){if(!milOn(S))return "";const n=S.nations[myNat],M=n.mil|
   h+=unit("icp",`Each one gives a 25% chance to shoot down every incoming plane, up to 100% with 4. Guards all your land and is never used up.`);
   if(bl)h+=`<p class="warn small">${NAT[bl].name}'s navy is bigger than yours: your trade income is cut.</p>`;
   return h}
+function embargoCard(){const n=S.nations[myNat];if(!embOn(S)||!n.alive)return "";const tr=o=>alive(S).filter(x=>x!==o&&rel(S,o,x)?.trade).length,c=alive(S).filter(o=>o!==n.emb&&canEmbargo(S,myNat,o)).sort((a,b)=>tr(b)-tr(a)),q=myOrders.find(o=>o.t==="dip"&&/mbargo$/.test(o.kind)),ok=canSeat("eco");
+  let h=`<h3>Embargo</h3><p class="note">One target at a time, any turn, until you lift it. They lose half their trade income, you lose any trade deal with them, and relations drop one level.</p>`;
+  if(n.emb)h+=`<div class="row wrap"><span>In place on <b>${esc(NAT[n.emb].name)}</b> since turn ${n.embSince}.</span><button class="btn small ${q?.kind==="liftEmbargo"?"on":""}" data-act="dip" data-k="liftEmbargo" data-id="${n.emb}" ${ok?"":"disabled"}>${q?.kind==="liftEmbargo"?"✓ ":""}Lift it</button></div>`;
+  if(c.length)h+=`<div class="row wrap"><select id="embT" aria-label="Nation to embargo" ${ok?"":"disabled"}>${c.map(o=>`<option value="${o}" ${q?.target===o?"selected":""}>${esc(NAT[o].name)} (${tr(o)} trade deal${tr(o)===1?"":"s"})</option>`).join("")}</select><button class="btn small ${q?.kind==="embargo"?"on":""}" data-act="embSet" ${ok?"":"disabled"}>${q?.kind==="embargo"?"✓ Embargo queued":n.emb?"Switch to them":"Embargo"}</button></div>`;
+  return h}
 function missileCard(){if(!rogues(S).length)return "";const n=S.nations[myNat],M=n.msl||{},q=myOrders.find(o=>o.t==="mslToggle"),on=q?q.on:M.on,qb=myOrders.find(o=>o.t==="mslBuy");
   let h=`<h3>Ballistic missiles</h3><p class="note">Only while a rogue state exists, and only against rogue states. Research costs ${MSL_RES} a turn for ${MSL_TURNS} turns. Each missile costs ${MSL_COST}, kills ${MSL_KILL} of the rogue state's fighters and flies up to ${MSL_RANGE} regions. Fire any number each turn from the map, without using an order. Arsenals are retired once no rogue state is left.</p>`;
   if(!M.done)h+=`<p>${M.res||0} of ${MSL_TURNS} research turns done.</p><div class="row"><button class="btn small ${on?"on":""}" data-act="mslToggle" data-v="${on?0:1}">${on?"Funded: tap to pause":"Fund research"}</button></div>`;
@@ -1965,7 +2037,7 @@ function missileCard(){if(!rogues(S).length)return "";const n=S.nations[myNat],M
   return h}
 /* Reports: newest turn first; each turn split into sections that open and close. Your own section starts open. */
 const RCATS=[["nuke","Nuclear",/☢|nuclear|bomb|missile|wasteland|habitable/i],["spy","Spies",/spy|spies|sabotage|saboteur|intel stolen|unrest is spreading|agitators|rigged/i],
-  ["trade","Trade deals",/trade deal|trade income/i],["ally","Alliances and blocs",/alliance|bloc|sway|seats in|ratif|merged|joined the|sacrificed/i],
+  ["trade","Trade deals and embargoes",/trade deal|trade income|embargo/i],["ally","Alliances and blocs",/alliance|bloc|sway|seats in|ratif|merged|joined the|sacrificed/i],
   ["gov","Governments and breakaways",/broke away|overthrown|revolution|is now a |election|government|capital|opposition|passed [A-Z]|repealed [A-Z]|coup/i],
   ["war","Wars and battles",/war|captured|battle|attack|article 5|enemy|territory|held .+ against|first|eliminated|surrender|fighting|peace|tribute|ceded|counter-offer|treaty|terror|rogue/i],
   ["gift","Gifts and aid",/gift|money|funds/i],["other","Other",/./]];
@@ -2064,9 +2136,16 @@ async function joinLobby(c){c=(c||"").trim().toUpperCase();if(c.length!==4){toas
     if(!(me in (L.players||{}))){if(Object.keys(L.players||{}).length>=3||L.phase!=="lobby"){toast("That game is full or already started");busy=false;return}
       await db.doc("wgames/"+c).update({["players."+me]:null})}
     code=c;lsSet("sov-code",c);listen()}catch(e){toast("Couldn't join. Check the code.")}busy=false}
+/* a refused save usually means this phone's sign-in went stale: refresh it, or sign in again */
+async function reSign(){if(fbAuth.currentUser){try{await fbAuth.currentUser.getIdToken(true)}catch{try{await signOut(fbAuth)}catch{}}}if(!fbAuth.currentUser)await signInAnonymously(fbAuth);me=fbAuth.currentUser.uid}
+/* save something about yourself in the lobby; if it's refused, sign back in and try once more, moving your slot if the sign-in changed */
+async function lobbySave(make,what){const old=me,L=lobby;try{await gref().update(make(me));return true}catch(e1){let e=e1;
+  try{await reSign();const up=make(me);if(me!==old&&L?.phase==="lobby"){if(!(("players."+me)in up))up["players."+me]=L.players?.[old]??null;up["players."+old]=deleteField();if(L.leaders?.[old]!=null){if(!(("leaders."+me)in up))up["leaders."+me]=L.leaders[old];up["leaders."+old]=deleteField()}if(L.host===old)up.host=me}
+    await gref().update(up);return true}catch(e2){e=e2}
+  const c=String(e?.code||e?.message||"unknown error");toast(`${what}: ${/not-found/.test(c)?"that game no longer exists":/permission/.test(c)?"the server refused it ("+c+")":c}`,9000);render();return false}}
 function listen(){if(unsub)unsub();mode="mp";unsub=gref().onSnapshot(s=>{if(!s.exists){if(s.metadata.fromCache)return;toast("That game is gone");lsSet("sov-code",null);screen="home";render();return}onLobby(s.data())},()=>toast("Connection lost"))}
 let otherDoneSeen={};
-function onLobby(L){const prevL=lobby;lobby=L;if(L.opts?.big)worldInstall(L.opts.seed,L.opts.wn);myNat=homeNat=L.players?.[me]||null;
+function onLobby(L){if(L.phase==="lobby"&&lobby?.phase==="lobby"&&(me in(lobby.players||{}))&&!(me in(L.players||{}))){if(unsub){unsub();unsub=null}lsSet("sov-code",null);mode=null;lobby=null;screen="home";toast("The host removed you from the game",6000);render();return}const prevL=lobby;lobby=L;if(L.opts?.big)worldInstall(L.opts.seed,L.opts.wn);myNat=homeNat=L.players?.[me]||null;
   if(L.phase==="play"){const seen=typeof otherDoneSeen==="object"&&otherDoneSeen?otherDoneSeen:{};for(const other of Object.keys(L.players||{}).filter(u=>u!==me)){const od=!!L.done?.[other];if(od&&!seen[other]&&prevL?.state===L.state){const on=L.players[other];toast(`${on?NAT[on].name:"Your friend"} has ended their turn.`);play("knock")}seen[other]=od}otherDoneSeen=seen}
   if(L.phase==="lobby"){if(screen!=="setup")screen="lobby";if(myNat&&!setup.nat)setup.nat=myNat}
   else if(L.phase==="pick"){screen="pick";if(L.host===me)hostAutoPick()}
@@ -2177,11 +2256,12 @@ app.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el|
     case"gtype":setup.opts={...(setup.opts||{}),lightning:id==="lightning",trial:id==="trial"};if(id==="lightning"){setup.opts.politics=false;setup.opts.nukes=false}render();break;
     case"startSolo":lsSet("sov-draft",null);startSolo();break;
     case"createLobby":createLobby();break;
-    case"guestNat":gref().update({["players."+me]:setup.nat}).catch(()=>toast("Couldn't save your choice"));break;
+    case"guestNat":{const n=setup.nat;if(n)lobbySave(u=>({["players."+u]:n}),"Couldn't save your choice");break}
+    case"kick":if(lobby?.host===me&&id&&id!==me)gref().update({["players."+id]:deleteField(),["leaders."+id]:deleteField()}).then(()=>toast("Player removed")).catch(e=>toast("Couldn't remove them: "+(e?.code||"unknown error"),9000));break;
     case"leaveLobby":if(unsub){unsub();unsub=null}lsSet("sov-code",null);if(lobby&&lobby.host!==me)gref().update({["players."+me]:deleteField()}).catch(()=>{});mode=null;lobby=null;screen="home";render();break;
     case"invite":{const url=location.origin+location.pathname+"?g="+code;if(navigator.share)navigator.share({title:"Sovereign",text:"Join my game: "+code,url}).catch(()=>{});else navigator.clipboard?.writeText(url).then(()=>toast("Invite link copied"),()=>toast(url));break}
     case"startMp":startMp();break;
-    case"leaderName":{const v=($("#leaderIn")?.value||"").trim().slice(0,20);if(!v){toast("Type a name first");break}if(!isClean(v.replace(/[^A-Za-z]/g,"|"))){toast("Pick a different name");break}gref().update({["leaders."+me]:v}).then(()=>toast("Leader name saved")).catch(()=>toast("Couldn't save the name"));break}
+    case"leaderName":{const v=($("#leaderIn")?.value||"").trim().slice(0,20);if(!v){toast("Type a name first");break}if(!isClean(v.replace(/[^A-Za-z]/g,"|"))){toast("Pick a different name");break}lobbySave(u=>({["leaders."+u]:v}),"Couldn't save the name").then(ok=>{if(ok)toast("Leader name saved")});break}
     case"rpsAct":rpsAct(id,el.dataset.v);break;
     case"rpsHide":rpsHidden=lobby?.rps?.stage+"|"+lobby?.rps?.id;render();break;
     case"claim":claim(id);break;
@@ -2232,6 +2312,8 @@ app.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el|
     case"party":{myOrders=myOrders.filter(o=>o.t!=="party");myOrders.push({t:"party",p:id});saveDraft();render();break}
     case"rename":{const nm=($("#allyNm")?.value||"").trim();myOrders=myOrders.filter(o=>o.t!=="renameAlliance");if(nm)addOrder({t:"renameAlliance",name:nm});else{saveDraft();render()}break}
     case"closeIntro":introOpen=false;render();break;
+    case"overShow":overOpen=true;render();break;
+    case"overHide":overOpen=false;render();try{window.scrollTo(0,0)}catch{}break;
     case"closeResults":results=null;render();try{window.scrollTo(0,0)}catch{}break;
     case"mute":sndOpen=true;render();break;
     case"chatOpen":chat.open=true;markSeen();render();setTimeout(()=>$("#chatIn")?.focus(),50);break;
@@ -2250,6 +2332,7 @@ app.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el|
     case"resp":{const ch=el.dataset.v,o={t:"resp",id:+id,from:el.dataset.from,choice:ch};if(el.dataset.air)o.air=true;if(el.dataset.i!=null)o.idx=+el.dataset.i;if(ch==="strike")o.region=$("#thrR-"+id)?.value;if(ch==="counter")Object.assign(o,parseTerms($("#ctr-"+id)?.value));if(ch==="peace")Object.assign(o,parseTerms($("#gr-"+id)?.value));if(ch==="funds")o.pct=+el.dataset.pct;addOrder(o);break}
     case"gift":{const amt=+($("#gift-"+id)?.value||0),ex=myOrders.findIndex(x=>x.t==="dip"&&x.kind==="gift"&&x.target===id);if(!amt||(ex>=0&&myOrders[ex].amount===amt)){if(ex>=0)myOrders.splice(ex,1);saveDraft();render();break}
       if(S.nations[myNat].cash-spendQueued()+(ex>=0?myOrders[ex].amount:0)<amt){toast("Not enough in the treasury");break}if(ex>=0)myOrders.splice(ex,1);addOrder({t:"dip",kind:"gift",target:id,amount:amt});break}
+    case"embSet":{const v=$("#embT")?.value;if(v)addOrder({t:"dip",kind:"embargo",target:v});break}
     case"dip":{const k=el.dataset.k;const ex=myOrders.findIndex(x=>x.t==="dip"&&x.target===id&&x.kind===k);if(ex>=0){myOrders.splice(ex,1);saveDraft();render();break}
       const o={t:"dip",kind:k,target:id};
       if(k==="peace")Object.assign(o,parseTerms($("#terms-"+id)?.value));
@@ -2268,7 +2351,7 @@ app.addEventListener("change",e=>{const el=e.target;
   if(el.id==="wnIn"){setup.opts={...setup.opts,big:true,grande:false,wn:clampWn(el.value)};if(setup.nat&&!natsForO(setup.opts).includes(setup.nat))setup.nat=null;if((setup.robots||4)>robotMax())setup.robots=robotMax();render()}
   if(el.id==="rbIn"){setup.robots=+el.value;render()}if(el.id==="acIn"){setup.opts={...setup.opts,allyPct:+el.value};render()}});
 (async()=>{render();
-  if(firebaseConfig.apiKey){try{const fa=initializeApp(firebaseConfig),auth=getAuth(fa);await signInAnonymously(auth);me=auth.currentUser.uid;db=makeDb(getFirestore(fa))}catch{toast("Online play unavailable right now")}}
+  if(firebaseConfig.apiKey){try{const fa=initializeApp(firebaseConfig),auth=fbAuth=getAuth(fa);await signInAnonymously(auth);me=auth.currentUser.uid;db=makeDb(getFirestore(fa))}catch{toast("Online play unavailable right now")}}
   const inv=new URLSearchParams(location.search).get("g");if(inv&&db){history.replaceState(null,"",location.pathname);setup={nat:null,diff:"normal",opts:{}};joinLobby(inv)}else render()})();
 
 </script>
