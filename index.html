@@ -1673,7 +1673,7 @@ let mode=null;                // "solo" | "mp"
 let S=null;                   // current state
 let homeNat=null,myNat=null,myOrders=[],tab="map",sel=null,target=null,amount=1,submitted=false,screen="home",setup={nat:null,diff:"normal",opts:{}},lobby=null,code=null,unsub=null,resolving=false,lastTurnSeen=null,busy=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const VER=34;
+const VER=35;
 let toastT;function toast(m,ms=2800){const t=$("#toast");for(const[x,y]of (typeof WORDS!=="undefined"?WORDS:[]))m=String(m).replace(x,y);t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,ms)}
 function lsGet(k){try{return localStorage.getItem(k)}catch{return null}}
 function lsSet(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}
@@ -1794,7 +1794,7 @@ let paperUrl=null;
 function paperTex(){if(paperUrl)return paperUrl;const n=180,c=document.createElement("canvas");c.width=c.height=n;const x=c.getContext("2d");if(!x)return"";let s=11;const R=()=>(s=(s*16807)%2147483647)/2147483647;for(let i=0;i<1500;i++){x.fillStyle=`rgba(${R()<.5?"96,62,24":"255,248,224"},${(R()*.1).toFixed(3)})`;x.fillRect(R()*n,R()*n,1+R()*2,1+R()*2)}x.strokeStyle="rgba(96,62,24,.07)";for(let i=0;i<46;i++){const a=R()*n,b=R()*n;x.beginPath();x.moveTo(a,b);x.lineTo(a+R()*16-8,b+R()*10-5);x.stroke()}return paperUrl=c.toDataURL()}
 /* spots inside regions for mountains and trees, clear of the labels; and open-sea spots for ships and clouds */
 const decoC=new Map();
-function deco(G){const key=(S.opts?.big?"b"+WORLD.seed+"|"+WORLD.wn:"g"+G.w);if(decoC.has(key))return decoC.get(key);const x=document.createElement("canvas").getContext("2d"),ks=Object.keys(G.paths),P2={},land=[],sea=[];if(!x)return{land,sea};let s=strHash(key)%2147483646+1;const R=()=>(s=(s*16807)%2147483647)/2147483647;
+function deco(G){const key=(G===WORLD?.geo?"b"+WORLD.seed+"|"+WORLD.wn:"g"+G.w);if(decoC.has(key))return decoC.get(key);const x=document.createElement("canvas").getContext("2d"),ks=Object.keys(G.paths),P2={},land=[],sea=[];if(!x)return{land,sea};let s=strHash(key)%2147483646+1;const R=()=>(s=(s*16807)%2147483647)/2147483647;
   for(const k of ks)P2[k]=new Path2D(G.paths[k]);
   for(const k of ks){const[a,b]=G.labels[k],kind=R()<.42?"m":"t";let got=0;for(let i=0;i<46&&got<(kind==="m"?4:7);i++){const px=a+(R()-.5)*92,py=b+(R()-.5)*92;if(Math.abs(px-a)<27&&py>b-19&&py<b+20)continue;if(!x.isPointInPath(P2[k],px,py+3)||!x.isPointInPath(P2[k],px-6,py)||!x.isPointInPath(P2[k],px+6,py)||!x.isPointInPath(P2[k],px,py-9))continue;if(land.some(q=>q.k===k&&Math.hypot(q.x-px,q.y-py)<(kind==="m"?11:7)))continue;
       if(ks.some(j=>j!==k&&Math.abs(G.labels[j][0]-px)<27&&py>G.labels[j][1]-19&&py<G.labels[j][1]+20))continue;land.push({k,kind,x:px,y:py,z:.8+R()*.5});got++}}
@@ -2228,6 +2228,7 @@ const gLoc=(W,k)=>{const[x,y]=W.geo.labels[k];return{a:(x-W.geo.w/2)/(W.geo.w*GL
 function globeTo(k,snap){if(!GS||!GS.W.geo.labels[k])return;if(GS.flat)return warTo(k,snap);const t=gLoc(GS.W,k);t.b=clamp(t.b,-1.1,1.1);cancelAnimationFrame(gSpin);if(snap||!gRot||matchMedia("(prefers-reduced-motion:reduce)").matches){gRot=t;drawGlobe();return}
   const f={...gRot},da=Math.atan2(Math.sin(t.a-f.a),Math.cos(t.a-f.a)),t0=performance.now();const step=n=>{const q=Math.min(1,(n-t0)/650),e=q*q*(3-2*q);gRot={a:f.a+da*e,b:f.b+(t.b-f.b)*e};gFast();if(q<1)gSpin=requestAnimationFrame(step)};gSpin=requestAnimationFrame(step)}
 /* after a redraw: first time in a game or on a new pick, face the player's capital; otherwise stay put */
+const globeSafe=()=>{try{globeAfter()}catch(e){console.error("map",e)}};
 function globeAfter(){if(!$("#globe")||!GS)return;if(GS.D){warAfter();if(GS.flat)return}const key=GS.W.seed+"|"+GS.W.wn+"|"+(screen==="game"?"g"+homeNat:"s"+(setup?.nat||"")),h=GS.home;if(screen==="game"&&(mapScroll===null||gKey!==key)){mapScroll=0;gKey=key;globeTo(h,true)}else if(!gRot||(screen!=="game"&&gKey!==key)){const first=!gRot||!gKey||gKey.split("|s")[0]!==key.split("|s")[0];gKey=key;h?globeTo(h,first):(gRot=gRot||{a:0,b:.15},drawGlobe())}else{gKey=key;drawGlobe()}}
 function gImg(key,svg){if(gImgs.has(key))return gImgs.get(key);const i=new Image();i.onload=()=>{i.ok=true;gQueue()};i.src="data:image/svg+xml,"+encodeURIComponent(svg.replace("<svg ",'<svg xmlns="http://www.w3.org/2000/svg" '));if(gImgs.size>300)gImgs.clear();gImgs.set(key,i);return i}
 let gQ=0,gRest=0;const gQueue=()=>{if(!gQ)gQ=requestAnimationFrame(()=>{gQ=0;drawGlobe()})};
@@ -2392,8 +2393,8 @@ function render(){const f=document.activeElement?.id,pw=screen!=="game"&&$("#map
   else if(screen==="setup")app.innerHTML=setupHTML();
   else if(screen==="lobby")app.innerHTML=lobbyHTML();
   else if(screen==="pick")app.innerHTML=pickHTML();
-  else if(screen==="game"){app.innerHTML=gameHTML();hideSeatless();if($("#globe"))globeAfter();else keepMapScroll(mapScroll);const cl=$("#chatLog");if(cl)cl.scrollTop=cl.scrollHeight}
-  if(screen!=="game"&&$("#globe"))globeAfter();else if(screen!=="game"){const w=$("#mapwrap");if(w){if(ps){w.scrollLeft=ps[0];w.scrollTop=ps[1]}else{const nat=screen==="pick"?myNat:setup?.nat,pt=nat&&GEO.big?.labels?.[NAT[nat]?.home];if(pt){w.scrollLeft=Math.max(0,pt[0]*mapZoom-w.clientWidth/2);w.scrollTop=Math.max(0,pt[1]*mapZoom-w.clientHeight/2)}}}}
+  else if(screen==="game"){app.innerHTML=gameHTML();hideSeatless();if($("#globe"))globeSafe();else keepMapScroll(mapScroll);const cl=$("#chatLog");if(cl)cl.scrollTop=cl.scrollHeight}
+  if(screen!=="game"&&$("#globe"))globeSafe();else if(screen!=="game"){const w=$("#mapwrap");if(w){if(ps){w.scrollLeft=ps[0];w.scrollTop=ps[1]}else{const nat=screen==="pick"?myNat:setup?.nat,pt=nat&&GEO.big?.labels?.[NAT[nat]?.home];if(pt){w.scrollLeft=Math.max(0,pt[0]*mapZoom-w.clientWidth/2);w.scrollTop=Math.max(0,pt[1]*mapZoom-w.clientHeight/2)}}}}
   if(lookOpen)app.insertAdjacentHTML("beforeend",lookSheet());overCheck();verBar();relabel(app);if(f&&document.getElementById(f))document.getElementById(f).focus()}
 /* is a newer version online than the one this phone has loaded? */
 let newVer=0,verAt=0;
@@ -2938,10 +2939,10 @@ async function onVoice(d){if(Object.keys(lobby?.players||{}).length>2){if(V.on)v
 /* ---------- solo ---------- */
 function startSolo(){const G=mapKind(setup.opts),others=shuffle(natsForO(setup.opts).filter(n=>n!==setup.nat)).slice(0,setup.robots||4),order=[setup.nat,...others];
   setup.seats=order.map(n=>({nat:n,human:n===setup.nat?"solo":null,diff:setup.diff}));setup.pick={order,claims:{},grande:G,...(setup.opts?.goods&&!setup.opts.lightning?{goods:goodsFor(setup.opts)}:{})};myNat=homeNat=setup.nat;screen="pick";
-  if(setup.opts?.draft){const P=setup.pick;P.draft=true;P.any=!!setup.opts.draftAny;P.turn=draftNext(P,0);render();draftBotsSolo();return}
-  render();if(pickDone(setup.pick,myNat))botsPickSolo()}
+  if(setup.opts?.draft){const P=setup.pick;P.draft=true;P.any=!!setup.opts.draftAny;P.turn=draftNext(P,0);setTimeout(draftBotsSolo,0);render();return}
+  if(pickDone(setup.pick,myNat))setTimeout(botsPickSolo,0);render()}
 function draftBotsSolo(){const P=setup.pick;let guard=0;while(P.turn>=0&&P.order[P.turn]!==myNat&&guard++<2000){const b=P.order[P.turn],r=draftBotPick(P,b);if(!r||!draftTake(P,b,r))break}
-  if(P.turn<0){P.picks=draftPicks(P);render();setTimeout(beginSolo,1200);return}render()}
+  if(P.turn<0){P.picks=draftPicks(P);setTimeout(beginSolo,1200);render();return}render()}
 function botsPickSolo(){const P=setup.pick;for(const b of P.order){if(b===myNat||pickDone(P,b))continue;const c=pickChoices(Object.keys(P.claims),b,P.grande);if(c.length)P.claims[pick(c)]=b}checkSoloPicks();render()}
 function checkSoloPicks(){const P=setup.pick;if(P.order.every(n=>pickDone(P,n))){const picks={};for(const n of P.order)picks[n]=claimOf(P,n);setup.pick.picks=picks;setTimeout(beginSolo,1200)}}
 function beginSolo(){introOpen=true;mapScroll=null;S=newState(setup.seats,setup.pick.picks,setup.opts||{});myOrders=[];lsSet("sov-solo",JSON.stringify({S,myNat:homeNat}));screen="game";tab="map";sel=NAT[myNat].home;render()}
@@ -2987,9 +2988,9 @@ async function hostAutoPick(){if(picking||!lobby||lobby.phase!=="pick"||lobby.ho
     const humansDone=P.order.filter(n=>lobby.seats.find(s=>s.nat===n)?.human).every(n=>pickDone(P,n));if(!humansDone)return;
     for(const b of P.order){if(lobby.seats.find(s=>s.nat===b)?.human||pickDone(P,b))continue;const c=pickChoices(Object.keys(P.claims||{}),b,P.grande);if(c.length)await gref().claim("pick.claims",pick(c),b,(d,v)=>!Object.values(d?.pick?.claims||{}).includes(v))}}
   catch{}finally{picking=false}}
-async function claim(r){const DP=pickState();if(DP?.draft){if(mode==="solo"){if(draftTake(DP,myNat,r)){render();setTimeout(draftBotsSolo,350)}return}
+async function claim(r){const DP=pickState();if(DP?.draft){if(mode==="solo"){if(draftTake(DP,myNat,r)){setTimeout(draftBotsSolo,350);render()}return}
     try{const ok=await gref().tx(d=>{const P=JSON.parse(JSON.stringify(d.pick||{}));if(!P.draft||!draftTake(P,myNat,r))return null;return {"pick.claims":P.claims,"pick.turn":P.turn}});if(!ok)toast("Not your pick yet, or that territory is gone")}catch{toast("Couldn't claim. Try again.")}return}
-  if(mode==="solo"){const P=setup.pick;if(P.claims[r]||claimOf(P,myNat))return;P.claims[r]=myNat;render();setTimeout(botsPickSolo,700);return}
+  if(mode==="solo"){const P=setup.pick;if(P.claims[r]||claimOf(P,myNat))return;P.claims[r]=myNat;setTimeout(botsPickSolo,700);render();return}
   try{const ok=await gref().claim("pick.claims",r,myNat,(d,v)=>!Object.values(d?.pick?.claims||{}).includes(v));if(!ok)toast("Too slow! Someone else took "+REG[r].n)}catch{toast("Couldn't claim. Try again.")}}
 async function submitOrders(){if(submitted||busy)return;busy=true;const t0=S?.turn;submitted=true;render();
   try{await gref().update({["orders."+me]:JSON.stringify(myOrders),["done."+me]:true})}catch{if(S?.turn===t0)submitted=false;toast("Couldn't send orders. Try again.")}busy=false;render()}
