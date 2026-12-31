@@ -231,6 +231,7 @@ input.txt{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1.5px solid var
 #sho .sh-tick{background:#FFD94A;color:#14100A;overflow:hidden;white-space:nowrap;padding:6px 0;font-size:1.05rem}#sho .sh-tick span{display:inline-block;padding-left:100%;animation:shTick 16s linear infinite}@keyframes shTick{to{transform:translateX(-100%)}}
 #sho .sh-foot{padding:12px 14px calc(14px + env(safe-area-inset-bottom,0px));background:rgba(6,9,16,.93);display:grid;gap:9px}#sho .sh-foot[hidden],#sho .sh-tick[hidden],#sho .sh-skip[hidden]{display:none}#sho .sh-foot .btn{width:100%;min-height:50px;font-size:1.12rem;background:#1D2736;color:#fff;border-color:#5A6B80}#sho .sh-foot .btn.primary{background:#E3202E;border-color:#E3202E;color:#fff}#sho.cer .sh-foot{background:none}#sho.cer .sh-foot .btn.primary{background:#F6C935;border-color:#5A3A04;color:#2A1A02}
 #sho .sh-link{background:none;border:0;color:#B9C6D4;text-decoration:underline;min-height:36px;font:600 1rem "Source Sans 3",sans-serif}#sho .sh-skip{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));font:600 1rem "Source Sans 3",sans-serif;color:#fff;background:rgba(6,9,16,.88);border:1px solid #8FA0B4;border-radius:4px;min-height:44px;padding:8px 18px}
+#sho.arena .sh-top{background:rgba(20,10,38,.9);border-color:#F6C935}#sho.arena .sh-top b{color:#FFD94A}#sho.arena .sh-top span{color:#EADCF5}#sho.arena .sh-foot{transition:opacity .15s}#sho.arena .sh-foot.off{opacity:0;pointer-events:none}#sho .ar-row{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}#sho .ar-row[hidden],#sho .ar-w[hidden]{display:none}#sho .sh-foot .ar-b{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;background:#2B1740;border-color:#F6C935}#sho .ar-b canvas{position:static;width:54px;height:54px}#sho .ar-w{margin:0;padding:18px 4px;text-align:center;font:700 1.1rem "Source Sans 3",sans-serif}
 #sho.news .sh-skip{bottom:calc(56px + env(safe-area-inset-bottom,0px))}@media (prefers-reduced-motion:reduce){#sho .sh-tick span{animation:none!important;padding-left:12px}}
 .plq{display:flex;gap:10px;align-items:center}.plq svg{flex:none}
 #fx{position:fixed;inset:0;z-index:50;background:#03080C;color:#E6F6FA;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none;font-family:"Saira Condensed","Archivo Narrow",sans-serif}
@@ -1756,15 +1757,28 @@ let mode=null;                // "solo" | "mp"
 let S=null;                   // current state
 let homeNat=null,myNat=null,myOrders=[],tab="map",sel=null,target=null,amount=1,submitted=false,screen="home",setup={nat:null,diff:"normal",opts:{}},lobby=null,code=null,unsub=null,resolving=false,lastTurnSeen=null,busy=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const VER=40;
+const VER=41;
 let toastT;function toast(m,ms=2800){const t=$("#toast");for(const[x,y]of (typeof WORDS!=="undefined"?WORDS:[]))m=String(m).replace(x,y);t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,ms)}
 function lsGet(k){try{return localStorage.getItem(k)}catch{return null}}
 function lsSet(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}
 
 /* ---------- sound ---------- */
 let ac=null,muted=lsGet("sov-mute")==="1";let sndOff={};try{sndOff=JSON.parse(lsGet("sov-sndoff")||"{}")}catch{}
-function actx(){if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(!A)return null;ac=new A()}if(ac.state==="suspended")ac.resume();return ac}
-document.addEventListener("pointerdown",()=>actx(),{capture:true});document.addEventListener("touchend",()=>actx(),{capture:true});
+function actx(){if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(!A)return null;ac=new A()}if(ac.state!=="running")try{ac.resume()?.catch?.(()=>{})}catch{}return ac}
+/* iPhone: game sounds follow the silent switch unless the page counts as media. A silent looping clip and the "playback" session do that.
+   The phone also stops our audio after a call, a lock or an app switch, sometimes without saying so, so every tap checks it. */
+const iPh=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+let sLoop=null,acStuck=false,acMade=0,sndMsg="",micOn=false;
+function silentClip(){const n=11025,b=new Uint8Array(44+n),d=new DataView(b.buffer),w=(o,t)=>{for(let i=0;i<t.length;i++)b[o+i]=t.charCodeAt(i)};w(0,"RIFF");d.setUint32(4,36+n,true);w(8,"WAVEfmt ");d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,22050,true);d.setUint32(28,22050,true);d.setUint16(32,1,true);d.setUint16(34,8,true);w(36,"data");d.setUint32(40,n,true);b.fill(128,44);let t="";for(const v of b)t+=String.fromCharCode(v);return"data:audio/wav;base64,"+btoa(t)}
+function sndSession(force){if(!iPh)return;try{const q=navigator.audioSession,want=micOn?"play-and-record":muted&&!force?"auto":"playback";if(q&&q.type!==want)q.type=want}catch{}
+  if(micOn||(muted&&!force)||document.hidden){sLoop?.pause();return}if(!sLoop){sLoop=new Audio();sLoop.loop=true;sLoop.preload="auto";sLoop.setAttribute("playsinline","");sLoop.setAttribute("x-webkit-airplay","deny");sLoop.src=silentClip()}if(sLoop.paused)sLoop.play()?.catch?.(()=>{})}
+function sndWake(force){if(iPh&&acStuck&&ac&&Date.now()-acMade>3000){try{ac.close()?.catch?.(()=>{})}catch{}ac=null;wHum=null;acStuck=false}const fresh=!ac;sndSession(force===true);const a=actx();if(!a)return null;if(fresh)acMade=Date.now();
+  if(iPh){if(fresh)try{const q=a.createBufferSource();q.buffer=a.createBuffer(1,1,22050);q.connect(a.destination);q.start(0)}catch{}const c=a.currentTime;setTimeout(()=>{if(ac===a&&!document.hidden)acStuck=a.state!=="running"||a.currentTime===c},900)}return a}
+document.addEventListener("pointerdown",()=>actx(),{capture:true});for(const k of ["touchend","click","keydown"])document.addEventListener(k,()=>sndWake(),{capture:true});
+document.addEventListener("visibilitychange",()=>{sndSession();if(!document.hidden&&ac)actx()});addEventListener("pageshow",()=>{if(ac){sndSession();actx()}});
+/* the test button in Sounds: plays three notes and reports what the phone's audio is doing */
+function sndTest(){const a=sndWake(true),show=m=>{sndMsg=m;const n=$("#sndT");if(n)n.textContent=m};if(!a){show("This browser has no game audio.");return}show("Playing three notes…");const c=a.currentTime;let went=false;const go=()=>{if(went)return;went=true;[523,659,784].forEach((f,i)=>{tone(a,a.currentTime+.05+i*.28,f,0,.26,.4,"triangle")})};if(a.state==="running")go();else try{a.resume().then(go).catch(()=>{})}catch{}
+  setTimeout(()=>{const ok=a.state==="running"&&a.currentTime>c;let q="";try{q=navigator.audioSession?.type||""}catch{}show((ok?"Audio is running. If you heard nothing, turn the volume up while the notes play and check for connected headphones or speakers.":"The phone is blocking audio. Tap Test again.")+(muted?" All sounds is off, so the game stays quiet until you turn it on.":"")+` (v${VER}, ${a.state}${ok?"":", stopped"}${iPh?`, clip ${sLoop&&!sLoop.paused?"on":"off"}, ${q||"no session"}`:""})`);if(muted)sndSession()},1500)}
 function tone(a,t,f1,f2,d,p,type="sine"){const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f1,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(p,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(a.destination);o.start(t);o.stop(t+d+.05)}
 function noise(a,t,d,p,f,type="lowpass",f2){const b=a.createBuffer(1,Math.max(1,Math.floor(a.sampleRate*d)),a.sampleRate),x=b.getChannelData(0);for(let i=0;i<x.length;i++)x[i]=Math.random()*2-1;const s=a.createBufferSource();s.buffer=b;const fl=a.createBiquadFilter();fl.type=type;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+d);const g=a.createGain();g.gain.setValueAtTime(p,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);s.connect(fl).connect(g).connect(a.destination);s.start(t)}
 const boom=(a,t,p=.8,d=1)=>{noise(a,t,d,p,1600,"lowpass",60);tone(a,t,110,32,d*.7,p)};
@@ -1816,6 +1830,7 @@ function soundsFor(before,S2){const me=NAT[myNat]?.name||"",L=S2.log.filter(l=>l
 let sndOpen=false;
 function soundSheet(){return `<div class="sheet" role="dialog" aria-label="Sound settings"><div class="inner"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Sounds</h2><button class="btn small" data-act="sndClose">Done</button></div>
   <div class="opt"><b>All sounds</b><button class="btn small ${muted?"":"on"}" data-act="sndMaster">${muted?"Off":"On"}</button></div>
+  <div class="opt"><div><b>Test sound</b><p class="note" id="sndT" aria-live="polite">${esc(sndMsg||"Plays three notes and checks this phone's audio.")}</p></div><button class="btn small" data-act="sndTest">Test</button></div>
   ${Object.entries(SOUNDS).filter(([k])=>look==="war"||!WSND.has(k)).map(([k,[name,desc]])=>`<div class="snd"><div><b>${name}</b><p class="note">${desc}</p></div><div class="row"><button class="btn small" data-act="sndPlay" data-id="${k}">▶</button><button class="btn small ${sndOff[k]?"":"on"}" data-act="sndToggle" data-id="${k}">${sndOff[k]?"Off":"On"}</button></div></div>`).join("")}</div></div>`}
 let results=null,quitAsk=false,introOpen=false;
 /* ---------- looks: each phone picks its own; "og" is the original and is left exactly as it was ---------- */
@@ -3059,10 +3074,10 @@ function chatSheet(){const V2=V,peer=V.peerOn,st={off:"",waiting:peer?"Connectin
 let V={on:false,pc:null,stream:null,sid:null,muted:false,peerOn:false,peerStamp:null,state:"off",unsub:null,applied:new Set(),audio:null,making:false,answered:false};
 const ICE={iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}]};
 async function voiceJoin(){if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection){toast("Voice isn't supported in this browser");return}
-  try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch{toast("Microphone blocked. Allow it in your browser settings.");return}
+  micOn=true;sndSession();try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch{micOn=false;sndSession();toast("Microphone blocked. Allow it in your browser settings.");return}
   V.on=true;V.state="waiting";V.audio=V.audio||Object.assign(new Audio(),{autoplay:true});V.audio.play?.().catch(()=>{});
   try{await vref().merge({on:{[me]:Date.now()}})}catch{toast("Couldn't start voice.")}render()}
-async function voiceLeave(){V.on=false;closePc();V.stream?.getTracks().forEach(t=>t.stop());V.stream=null;V.state="off";V.muted=false;try{await vref().merge({on:{[me]:0}})}catch{}if(screen==="game")render()}
+async function voiceLeave(){V.on=false;closePc();V.stream?.getTracks().forEach(t=>t.stop());V.stream=null;V.state="off";V.muted=false;micOn=false;sndSession();try{await vref().merge({on:{[me]:0}})}catch{}if(screen==="game")render()}
 function closePc(){try{V.pc?.close()}catch{}V.pc=null;V.sid=null;V.applied=new Set();V.answered=false}
 function newPc(sid){closePc();const pc=new RTCPeerConnection(ICE);V.pc=pc;V.sid=sid;
   V.stream.getTracks().forEach(t=>{t.enabled=!V.muted;pc.addTrack(t,V.stream)});
@@ -3182,7 +3197,8 @@ function rpsCard(){const R=mode==="mp"?lobby?.rps:null;if(!R||![R.to,R.from].inc
   else if(R.stage==="match"||R.stage==="done"){const s=R.score||{},mine=s[me]||0,theirs=s[other]||0,hist=R.history||[],last=hist[hist.length-1],picked=R.picks?.[me];
     h=`<p><b>Rock paper scissors: you ${mine}, ${esc(oL)} ${theirs}.</b> First to 2 wins. Ties count for nobody.</p>`+(hist.length?`<p class="note">${hist.map((x,i)=>`Round ${i+1}: you ${RPS_ICON[x[me]]} ${x[me]}, them ${RPS_ICON[x[other]]} ${x[other]}. ${x.win===me?"You won it.":x.win?"They won it.":"Tie."}`).join("<br>")}</p>`:"");
     if(R.stage==="match")h+=picked?`<p class="note">You picked ${RPS_ICON[picked]} ${picked}. Waiting for ${esc(oL)}…</p>`:`<div class="row wrap">${RPS.map(x=>`<button class="btn small" data-act="rpsAct" data-id="pick" data-v="${x}">${RPS_ICON[x]} ${x[0].toUpperCase()+x.slice(1)}</button>`).join("")}</div>`;
-    else h+=`<p><b>${R.winner===me?"You are the world rock paper scissors champion.":`${esc(oL)} wins. Your nation will announce a statue in their honor.`}</b></p>${hide}`}
+    if(R.stage==="match"&&!arBad)h+=`<button class="btn small primary" data-act="rpsArena">Enter the arena</button>`;
+    if(R.stage==="done")h+=`<p><b>${R.winner===me?"You are the world rock paper scissors champion.":`${esc(oL)} wins. Your nation will announce a statue in their honor.`}</b></p>${hide}`}
   return `<div class="offer rps" style="--nc:${lobby.players[other]?NAT[lobby.players[other]].color:"var(--act)"}">${h}</div>`}
 
 /* ---------- rock paper scissors shows: the taunt broadcast, the glove and the statue unveiling ---------- */
@@ -3226,7 +3242,7 @@ const shoSky=(x,e,a,b,c)=>{const g=x.createLinearGradient(0,0,0,e.VH);g.addColor
 /* runs one show. o: label, snd, dur (when the last screen is up), text(s) for the captions, say(s), cues, draw, foot (buttons) */
 function shoPlay(o){if(shoRun)return;const still=lessMotion()||lsGet("sov-fx")==="0",el=document.createElement("div");el.id="sho";el.className=o.cls||"";el.setAttribute("role","dialog");el.setAttribute("aria-label",o.label);
   el.innerHTML=`<canvas></canvas><div class="sh-hd"><div class="sh-top" aria-live="polite"></div><div class="sh-say"></div></div><div class="sh-bot"><div class="sh-tick" hidden><span></span></div><div class="sh-foot" hidden>${o.foot}</div></div><button class="sh-skip" type="button">Skip</button>`;document.body.appendChild(el);
-  const cv=el.firstChild,x=cv.getContext("2d"),$q=q=>el.querySelector(q),skip=$q(".sh-skip"),foot=$q(".sh-foot"),e={rng:shoRng(o.seed||1),parts:[]};let raf=0,t0=null,last=0,off=0,done=false,cue=0,fin=false,tx=null;
+  const cv=el.firstChild,x=cv.getContext("2d"),$q=q=>el.querySelector(q),skip=$q(".sh-skip"),foot=$q(".sh-foot"),e={rng:shoRng(o.seed||1),parts:[]};let raf=0,t0=null,last=o.from||0,off=last,done=false,cue=0,fin=false,tx=null;while(off&&cue<o.cues.length&&o.cues[cue][0]<off)cue++;
   const size=()=>{const W=innerWidth,H=innerHeight,d=Math.min(2,devicePixelRatio||1);cv.width=W*d;cv.height=H*d;e.k=Math.min(W/390,H/600);e.VW=W/e.k;e.VH=H/e.k;e.cx=e.VW/2;e.d=d};size();
   const end=()=>{if(done)return;done=true;cancelAnimationFrame(raf);removeEventListener("resize",rs);removeEventListener("keydown",key);el.remove();shoRun=null;render()};
   const finish=()=>{if(fin)return;fin=true;foot.hidden=false;skip.hidden=true;foot.querySelector("button")?.focus({preventScroll:true})};
@@ -3281,7 +3297,7 @@ function shoStatue(R){const w=R.winner,l=R.loser,h=R.history||[],last=h[h.length
   cues.push([.1,(a,z)=>{for(const f of [196,294])brass(a,z,f,.9,.14)}]);march(2.3,12,1);for(let q=7.2;q<DROP-.05;q+=.055)cues.push([q,(a,z)=>noise(a,z,.05,.05+.2*(q-7.2)/1.4,1900,"bandpass")]);
   cues.push([DROP,(a,z)=>{noise(a,z,1.8,.4,6500,"highpass");boom(a,z,.6,1);[[523,0,.16],[523,.18,.16],[659,.36,.16],[784,.54,1.2]].forEach(([f,d,q])=>brass(a,z+d,f,q,.17));noise(a,z+.2,2.4,.3,1200,"bandpass",2000)}],[11.4,(a,z)=>noise(a,z,2.2,.4,260,"bandpass",1500)],[15.6,(a,z)=>noise(a,z,2.2,.4,1500,"bandpass",260)]);march(10.4,16,1.122);for(const q of [10.2,11,12.1,12.9,13.8,14.7,15.5,16.4,17.2,18,18.8,19.6])cues.push([q,(a,z)=>{boom(a,z,.22,.6);noise(a,z+.1,.5,.1,5000,"highpass")}]);cues.sort((a,b)=>a[0]-b[0]);
   const sr=shoRng(R.id),signs=[...SHO_SIGNS].map(v=>[sr(),v]).sort((a,b)=>a[0]-b[0]).map(v=>v[1]).slice(0,5);
-  shoPlay({label:"Statue unveiling",cls:"cer",snd:"statue",skipEnds:true,seed:R.id,dur:19.5,auto:45,cues,foot:`<button class="btn primary wide" data-k="close">${mine?"Bask in it":"I will never live this down"}</button>`,
+  shoPlay({label:"Statue unveiling",cls:"cer",snd:"statue",from:arFinal===R.id?7:0,skipEnds:true,seed:R.id,dur:19.5,auto:45,cues,foot:`<button class="btn primary wide" data-k="close">${mine?"Bask in it":"I will never live this down"}</button>`,
     text:s=>s<2.2?["The final throw",`${thr} beats ${lt}`.toUpperCase()]:s<5.2?["Tonight in",spot.toUpperCase()]:s<DROP?[`The people of ${natOfU(l)}`,"WERE TOLD TO BE HERE"]:s<12?["Behold",wn.toUpperCase()]:[wn,"WORLD ROCK PAPER SCISSORS CHAMPION"],
     draw:(x,e,s,dt)=>{const{VW,VH,cx}=e;
       if(s<2.2){shoSky(x,e,"#1B0F2E","#3B1D52","#12091F");x.save();x.translate(cx,VH*.58);const k=shoE(s/.5),b=s>1?1+.12*Math.max(0,1-(s-1)*4):1;x.rotate(0);shoHand(x,lt,VW*.24+(1-k)*200,24,62,Math.PI/2*-.9+(s>1?.5:0),lc,"#0B0612");x.scale(b,b);shoHand(x,thr,-VW*.17-(1-k)*200,10,92,Math.PI/2*.8,"#F6C935","#5A3A04");x.restore();return}
@@ -3307,12 +3323,94 @@ function shoStatue(R){const w=R.winner,l=R.loser,h=R.history||[],last=h[h.length
       const sg=(v,X,Y,i)=>{if(up<=0)return;const b=Math.sin(s*4+i*1.9)*4,Z=Y+(1-up)*150+b;x.save();x.translate(X,Z);x.rotate(Math.sin(s*2.6+i)*.05);x.strokeStyle="#7A5230";x.lineWidth=5;x.beginPath();x.moveTo(0,20);x.lineTo(0,86);x.stroke();x.fillStyle=["#FFFDF5","#FFF2A8","#D6F0FF"][i%3];x.strokeStyle="#2A2118";x.lineWidth=2;x.beginPath();x.rect(-53,-27,106,54);x.fill();x.stroke();x.fillStyle=["#C8102E","#14202B","#1D4E9E"][i%3];x.textAlign="center";x.textBaseline="middle";const n=v.length;v.forEach((t,j)=>{shoF(x,t,96,n>2?15:n>1?20:27);x.fillText(t,0,(j-(n-1)/2)*(n>2?16:22)+1)});x.textBaseline="alphabetic";x.restore()};
       const c1=BY+VH*.105,g2=Math.min(130,VW/3);cr(1,c1-14,12,"rgba(26,20,64,.16)");sg(signs[3],cx-g2*.98,c1-52,3);sg(signs[4],cx+g2*.98,c1-52,4);cr(2,c1+14,15,"rgba(26,20,64,.06)");for(let i=0;i<3;i++)sg(signs[i],cx+(i-1)*g2,c1+36,i);cr(3,c1+88,19,"rgba(0,0,0,0)");
       x.restore()}})}
+/* the match: a full-screen arena. It follows lobby.rps and plays each finished round once on each phone */
+let arHide=null,arBad=false,arFinal=null;
+SOUNDS.arena=["Rock paper scissors match","Drumbeat count, then a hit",(a,t)=>{for(let i=0;i<3;i++)boom(a,t+i*.4,.35,.25);boom(a,t+1.2,.7,.8);noise(a,t+1.2,.5,.3,6500,"highpass")}];
+const arSeen=R=>{const v=(lsGet("sov-arena")||"").split("|"),n=(R.history||[]).length;return +v[0]===R.id?Math.min(+v[1]||0,n):R.stage==="done"?n:Math.max(0,n-1)};
+const arSave=(R,n)=>lsSet("sov-arena",R.id+"|"+n);
+const AR_VERB={rock:"SMASHES",paper:"SWALLOWS",scissors:"SHRED"};
+/* the times of one round, in seconds. ties speed up the next count; match point slows down */
+function arRound(R,i){const h=R.history||[],r=h[i],opp=me===R.to?R.from:R.to;let ties=0;for(let j=i-1;j>=0&&!h[j].win;j--)ties++;const sc={[me]:0,[opp]:0};for(let j=0;j<i;j++)if(h[j].win)sc[h[j].win]++;
+  const mp=sc[me]===1||sc[opp]===1,B=.62*Math.max(.45,1-.2*ties),T=.35+B*2+(mp?1.9:B),hd=mp?1.5:.7,HIT=T+(mp?.75:.4);
+  return{i,a:r[me],b:r[opp],win:r.win||null,sc,mp,ties,opp,B,at:[.35,.35+B,.35+2*B],T,HIT,hd,END:HIT+hd+(r.win?1.1:.9)}}
+function arCues(D){const C=[],V=[],th=(q,p)=>C.push([q,(a,z)=>{boom(a,z,p,.28);noise(a,z,.05,.25,1800,"bandpass")}]);
+  D.at.forEach((q,i)=>{th(q,.34+i*.07);V.push([q,45])});if(D.mp){const e=D.at[2]+.1;for(let q=e;q<D.T-.06;q+=.055)C.push([q,(a,z)=>noise(a,z,.05,.05+.24*(q-e)/(D.T-e),1900,"bandpass")])}
+  C.push([D.T,(a,z)=>{boom(a,z,.6,.6);noise(a,z,.5,.22,6500,"highpass")}]);V.push([D.T,130]);const w=D.win?(D.win===me?D.a:D.b):null,H=D.HIT;
+  if(w==="rock")C.push([H+D.hd*.4,(a,z)=>{boom(a,z,.75,.9);for(let i=0;i<7;i++)tone(a,z+i*.035,3200-i*260+Math.random()*300,0,.16,.07,"triangle")}]);
+  else if(w==="scissors")for(let i=0;i<4;i++)C.push([H+D.hd*(.1+i*.2),(a,z)=>{noise(a,z,.05,.5,4200,"highpass");tone(a,z,2500,3400,.06,.12,"square");noise(a,z+.05,.12,.3,2300,"bandpass")}]);
+  else if(w==="paper")C.push([H,(a,z)=>noise(a,z,D.hd*.6,.4,500,"bandpass",2400)],[H+D.hd*.75,(a,z)=>{tone(a,z,300,70,.3,.5,"sine");boom(a,z+.18,.35,.35)}]);
+  else C.push([H,(a,z)=>{tone(a,z,190,90,.2,.45,"square");noise(a,z,.08,.6,900,"bandpass")}],[H+.3,(a,z)=>{noise(a,z,1.1,.32,420,"bandpass",190);tone(a,z,210,140,1,.09,"sawtooth")}]);
+  if(D.win)C.push([H+D.hd*.8,(a,z)=>noise(a,z,1.3,.36,1200,"bandpass",2200)]);V.push([H+(w==="rock"?D.hd*.4:.05),w?[60,40,160]:70]);
+  C.sort((a,b)=>a[0]-b[0]);V.sort((a,b)=>a[0]-b[0]);return{C,V}}
+/* one giant hand pointing right (dir 1) or left (dir -1) */
+const arHand=(x,k,X,Y,z,dir,rot,col,sq=1)=>{x.save();x.translate(X,Y);x.scale(dir,sq);shoHand(x,k,0,0,z,Math.PI/2+rot,col,"#0B0612");x.restore()};
+function arHands(x,e,D,s,ca,cb,still){const X=108,Y=e.HY,z=e.HZ,pre=s<D.T;
+  if(pre){let y=0;for(const q of D.at){const d=s-q;if(d>-D.B*.5&&d<D.B*.5)y=Math.abs(d)/D.B*2*-34}if(s>D.at[2]+D.B*.5)y=D.mp?-34-Math.sin((s-D.at[2])*26)*1.6:-34*(1-(s-D.at[2]-D.B*.5)/(D.B*.5));if(s<D.at[0]-D.B*.5)y=-34;const inn=shoE(s/.3);for(const[d,c]of [[1,ca],[-1,cb]])arHand(x,"rock",e.cx-d*(X+(1-inn)*160),Y+y,z,d,y*.006,c);return}
+  const pop=1+.3*Math.max(0,1-(s-D.T)/.22),q=clamp((s-D.HIT)/D.hd,0,1);
+  if(!D.win){const k=s<D.HIT?0:Math.sin(q*Math.PI),b=s<D.HIT?shoE((s-D.T)/(D.HIT-D.T))*16:16-k*52;for(const[d,h,c]of [[1,D.a,ca],[-1,D.b,cb]])arHand(x,h,e.cx-d*(X-b),Y,z*pop,d,-k*.3,c);return}
+  const mine=D.win===me,w=mine?D.a:D.b,l=mine?D.b:D.a,d=mine?1:-1,wc=mine?ca:cb,lc=mine?cb:ca,WX=e.cx-d*X,LX=e.cx+d*X,P=e.parts;
+  if(w==="rock"){const k=clamp(q/.4,0,1),hit=q>=.4,o=(q-.4)/.6;if(!hit)arHand(x,l,LX,Y,z*pop,-d,0,lc);
+    else{if(!e.burst){e.burst=true;if(!still)for(let i=0;i<34;i++){const a=e.rng()*TAU2,v=90+e.rng()*230;P.push([LX-d*30,Y,Math.cos(a)*v+d*70,Math.sin(a)*v-60,.7+e.rng()*.9,i%3?lc:"#E8EEF4",5+e.rng()*13,e.rng()*6])}}
+      x.save();x.globalAlpha=clamp(1.2-o,0,1);for(const m of [-1,1]){x.save();x.beginPath();x.rect(0,m<0?-400:Y,e.VW,m<0?Y+400:500);x.clip();arHand(x,l,LX+d*o*46,Y+m*o*54,z,-d,m*o*.9,lc);x.restore()}x.restore()}
+    arHand(x,w,WX+d*(hit?150-o*26:150*k*k-26*Math.sin(k*Math.PI)),Y,z*pop*(1+.18*k),d,0,wc);if(hit&&o<.6)arStar(x,LX-d*34,Y,(still?60:40+o*150),1-o/.6)}
+  else if(w==="scissors"){const n=5,o=shoE((q-.12)/.88);if(q<=0)arHand(x,l,LX,Y,z*pop,-d,0,lc);else for(let i=0;i<n;i++){const c=clamp(q*n-i,0,1),m=i-(n-1)/2,x0=e.cx+d*(X-88+i*36),x1=x0+d*36;x.save();x.translate(c*m*7,c*(26+(i%2)*30)*o);x.beginPath();x.rect(i===0?Math.min(x1,x1-d*400):i===n-1?Math.min(x0,x0+d*400):Math.min(x0,x1),-200,i===0||i===n-1?400:36.6,e.VH+400);x.clip();x.translate(LX,Y);x.rotate(c*m*.05);x.translate(-LX,-Y);arHand(x,l,LX,Y,z*pop,-d,0,lc);x.restore();
+      if(c>0&&c<1&&!still&&e.rng()<.5)P.push([x0,Y+(e.rng()-.5)*60,(e.rng()-.5)*90,-40-e.rng()*70,.9,lc,4+e.rng()*7,e.rng()*6])}
+    const sn=q>0&&q<1?Math.abs(Math.sin(q*Math.PI*5)):.0;arHand(x,"scissors",WX+d*Math.sin(q*Math.PI*.5)*118,Y-6,z*pop,d,0,wc,1-.5*sn)}
+  else{const k=shoE(q/.6),g=clamp((q-.6)/.4,0,1);if(q<.62)arHand(x,l,LX,Y,z*pop*(1-.45*shoE((q-.3)/.32)),-d,Math.sin(q*60)*.08*(q>.2?1:0),lc);
+    const bulge=g>0?Math.sin(g*Math.PI*2)*.16*(1-g):0;arHand(x,q>.56&&q<.86?"rock":"paper",WX+d*k*172-d*g*60,Y,z*pop*(1+.55*k-.3*g+bulge),d,-.25*Math.sin(q*Math.PI),wc);
+    if(g>.35){x.fillStyle="#FFFDF5";x.strokeStyle="#0B0612";x.lineWidth=4;x.textAlign="center";x.font='900 34px "Anton",Impact,sans-serif';const ty=Math.min(e.VH-16,Y+z*1.45)+0;x.strokeText("GULP",e.cx+d*70,ty);x.fillText("GULP",e.cx+d*70,ty)}}}
+function arStar(x,X,Y,r,a){x.save();x.translate(X,Y);x.globalAlpha=clamp(a,0,1);x.fillStyle="#FFF3B0";x.beginPath();for(let i=0;i<20;i++){const q=i/20*TAU2,z=i%2?r*.5:r;x.lineTo(Math.cos(q)*z,Math.sin(q)*z)}x.fill();x.restore()}
+function arDraw(x,e,D,s,w,dt,R,opp,still){const{VW,VH,cx}=e,ca=NAT[lobby.players[me]].color,cb0=NAT[lobby.players[opp]].color,cb=cb0===ca?"#F6C935":cb0;const top=VH*.5+56,bot=VH-(D?14:e.foot||150),gap=Math.max(60,bot-top);e.HY=top+gap/2;e.HZ=Math.min(D?82:62,gap*(D?.36:.6));const hot=D&&s>=D.HIT,slow=D?.mp&&s>D.at[2]?clamp((s-D.at[2])/.4,0,1)*clamp((D.HIT+D.hd-s)/.4,0,1):0;
+  const hs=D?(D.win&&(D.win===me?D.a:D.b)==="rock"?s-D.HIT-D.hd*.4:s-D.T):-1,sh=!still&&hs>0&&hs<.4?Math.sin(hs*95)*8*(1-hs/.4):0;x.save();x.translate(sh,sh*.5);
+  if(slow&&!still){x.translate(cx,e.HY);x.scale(1+.05*slow,1+.05*slow);x.translate(-cx,-e.HY)}
+  shoSky(x,e,"#140C26","#40205A","#12091F");
+  for(const[k,c]of [[-1,ca],[1,cb]]){const sw=still?0:Math.sin(w*.8+k)*.1;x.save();x.translate(cx+k*VW*.42,-20);x.rotate(k*(.28+sw));const g=x.createLinearGradient(0,0,0,VH*.75);g.addColorStop(0,"rgba(255,244,200,.34)");g.addColorStop(1,"rgba(255,244,200,0)");x.fillStyle=g;x.beginPath();x.moveTo(-12,0);x.lineTo(12,0);x.lineTo(105,VH*.75);x.lineTo(-105,VH*.75);x.fill();x.restore();
+    x.fillStyle=c;x.globalAlpha=.32;x.fillRect(k<0?-40:cx,VH*.2,VW/2+40,VH*.32);x.globalAlpha=1}
+  /* crowd in the stands behind */
+  const mad=D&&!D.win&&hot,joy=D&&D.win&&hot,rest=D?0:Math.min(3,e.ties||0),row=(r,Y,z,sh2)=>{const n=Math.ceil(VW/(z*1.9))+2;for(let i=0;i<n;i++){const q=shoRng(i*53+r*19+7);q();const v=joy?8:mad?5:1.5+rest*1.5,j=still?0:Math.abs(Math.sin(w*(joy?8:mad?11:2+rest*1.6)+i*1.7+r))*v,X=i*z*1.9+(r%2)*z-z,H=Y-j;x.fillStyle=["#38506B","#7A3E4E","#4B6B3E","#8A6A2E","#5B4379","#2E6B6B"][Math.floor(q()*6)];x.beginPath();x.ellipse(X,H+z*2,z*1.05,z*1.6,0,0,TAU2);x.fill();const sk=["#D9A47C","#8A5A3C","#F0C9A4","#B87A50"][Math.floor(q()*4)];if((joy||mad||rest>1)&&q()<.45)shoLimbs(x,[[z*.4,X-z*.8,H+z*1.2,X-z*1.1,H-z*1.3]],sk,"#2A1A20",1.4);x.fillStyle=sk;x.beginPath();x.arc(X,H,z*.82,0,TAU2);x.fill();x.fillStyle=["#2A1A12","#5A3A1E","#C9A227","#15181D"][Math.floor(q()*4)];x.beginPath();x.arc(X,H-z*.1,z*.86,Math.PI*1.02,Math.PI*1.98);x.fill()}x.fillStyle=sh2;x.fillRect(-40,Y-z*3,VW+80,z*8)};
+  row(1,VH*.31,9,"rgba(18,9,31,.5)");row(2,VH*.345,10.5,"rgba(18,9,31,.38)");row(3,VH*.385,12,"rgba(18,9,31,.26)");
+  /* the ring */
+  const FY=VH*.5;x.fillStyle="#2B1740";x.beginPath();x.moveTo(-40,FY-26);x.lineTo(VW+40,FY-26);x.lineTo(VW+40,VH+20);x.lineTo(-40,VH+20);x.fill();x.fillStyle="#3A2154";x.beginPath();x.ellipse(cx,VH*.66,VW*.62,VH*.2,0,0,TAU2);x.fill();x.strokeStyle="#F6C935";x.lineWidth=3;x.stroke();for(let i=0;i<3;i++){x.strokeStyle=["#C8102E","#fff","#1D4E9E"][i];x.lineWidth=3;x.beginPath();x.moveTo(-40,FY-54+i*13);x.lineTo(VW+40,FY-54+i*13);x.stroke()}
+  /* the two leaders */
+  const h=Math.min(196,VH*.26),beat=D&&s<D.T?D.at.reduce((m,q)=>Math.max(m,1-Math.min(1,Math.abs(s-q)/(D.B*.5))),0):0;for(const[k,u,c,thr]of [[1,me,ca,D?.a],[-1,opp,cb,D?.b]]){const lost=joy&&D.win!==u,won=joy&&D.win===u,b=still?0:won?Math.abs(Math.sin(w*9))*10:Math.sin(w*2.4+k)*1.5,rev=D&&s>=D.T;x.save();x.translate(cx-k*Math.min(118,VW*.3),FY+18-b);x.scale(k,1);if(lost&&!still)x.rotate(-.1*shoE((s-D.HIT-D.hd*.5)/.4));
+    shoLeader(x,{X:0,Y:0,h,coat:mix(c,"#23262B",.55),sash:c,hand:rev?thr:"rock",mouth:won?1:lost?.7:mad?.4:.05,arm:won?{ex:3.1,ey:-8.2,hx:3.1,hy:-10}:lost?{ex:2.8,ey:-5.6,hx:3.1,hy:-3.8,rot:2.6}:{ex:3.2,ey:-6.4+beat*.6,hx:3.3,hy:-8.6+beat*1.7}});x.restore()}
+  /* names and score */
+  const sc={...(D?D.sc:R.score||{})};if(joy)sc[D.win]=(sc[D.win]||0)+1;for(const[k,u,c]of [[1,me,ca],[-1,opp,cb]]){const X=cx-k*Math.min(118,VW*.3),Y=FY+38,t=(u===me?"YOU":leaderOf(u)).toUpperCase();x.fillStyle="rgba(8,4,16,.82)";x.fillRect(X-66,Y-13,132,24);x.fillStyle=c;x.fillRect(X-66,Y+11,132,4);x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";shoF(x,t,86,15,"400");x.fillText(t,X-18,Y);for(let i=0;i<2;i++){x.beginPath();x.arc(X+40+i*16,Y-1,5.5,0,TAU2);x.fillStyle=i<(sc[u]||0)?"#FFD94A":"#3A2A50";x.fill();x.strokeStyle="#FFEDB0";x.lineWidth=1.3;x.stroke()}x.textBaseline="alphabetic"}
+  if(slow){x.fillStyle=`rgba(4,2,12,${.34*slow})`;x.fillRect(-80,-80,VW+160,VH+160)}
+  if(D)arHands(x,e,D,s,ca,cb,still);else{const p=R.picks?.[me]||e.sent,y=still?0:Math.sin(w*2.6)*4,z=e.HZ;arHand(x,p||"rock",cx-108,e.HY+y,z,1,0,p?ca:mix(ca,"#23262B",.5));arHand(x,"rock",cx+108,e.HY-y,z,-1,0,mix(cb,"#23262B",.5));if(!p){x.font='400 42px "Anton",Impact,sans-serif';x.textAlign="center";x.fillStyle="#FFD94A";x.fillText("VS",cx,e.HY+15)}}
+  const P=e.parts;for(let i=P.length-1;i>=0;i--){const p=P[i];p[4]-=dt;if(p[4]<=0){P.splice(i,1);continue}p[0]+=p[2]*dt;p[1]+=p[3]*dt;p[3]+=330*dt;x.globalAlpha=Math.min(1,p[4]*2);x.save();x.translate(p[0],p[1]);x.rotate(p[7]+w*6);x.fillStyle=p[5];x.beginPath();x.moveTo(-p[6]/2,-p[6]/3);x.lineTo(p[6]/2,-p[6]/5);x.lineTo(0,p[6]/2);x.fill();x.restore()}x.globalAlpha=1;
+  /* a restless crowd after a tie */
+  if(mad||rest){const L=["BOO!","AGAIN?","HURRY UP!","COME ON!","SERIOUSLY?"],n=mad?3:Math.min(3,rest);for(let i=0;i<n;i++){const X=cx+(i-1)*VW*.3,Y=VH*(.195+(i%2)*.03)+(still?0:Math.sin(w*3+i*2)*3),t=L[(i+(D?D.i:(R.history||[]).length))%L.length];x.font='400 15px "Anton",Impact,sans-serif';const W=x.measureText(t).width+18;x.fillStyle="#FFFDF5";x.beginPath();x.roundRect?x.roundRect(X-W/2,Y-14,W,24,7):x.rect(X-W/2,Y-14,W,24);x.moveTo(X-5,Y+9);x.lineTo(X+7,Y+9);x.lineTo(X+2,Y+19);x.fill();x.fillStyle="#14100A";x.textAlign="center";x.fillText(t,X,Y+4)}}
+  if(D&&s>=D.T&&s<D.T+.12&&!still){x.fillStyle=`rgba(255,255,255,${.7*(1-(s-D.T)/.12)})`;x.fillRect(-80,-80,VW+160,VH+160)}
+  x.restore()}
+function shoArena(R0){if(shoRun)return;const id=R0.id,opp=me===R0.to?R0.from:R0.to,still=lessMotion()||lsGet("sov-fx")==="0",el=document.createElement("div");el.id="sho";el.className="arena";el.setAttribute("role","dialog");el.setAttribute("aria-label","Rock paper scissors match");
+  el.innerHTML=`<canvas></canvas><div class="sh-hd"><div class="sh-top" aria-live="polite"></div></div><div class="sh-bot"><div class="sh-foot"><div class="ar-row">${RPS.map(k=>`<button class="btn ar-b" type="button" data-v="${k}"><canvas width="108" height="108" aria-hidden="true"></canvas>${k[0].toUpperCase()+k.slice(1)}</button>`).join("")}</div><p class="ar-w" hidden></p><button class="sh-link" type="button" data-k="map">Back to the map</button></div></div>`;document.body.appendChild(el);
+  const cv=el.firstChild,x=cv.getContext("2d"),$q=q=>el.querySelector(q),row=$q(".ar-row"),wait=$q(".ar-w"),foot=$q(".sh-foot"),e={rng:shoRng(id),parts:[]};let raf=0,done=false,seen=arSeen(R0),D=null,t0=0,T0=null,last=0,cu=null,ci=0,vi=0,sentAt=0,tx=null;arSave(R0,seen);
+  row.querySelectorAll("canvas").forEach((c,i)=>shoHand(c.getContext("2d"),RPS[i],54,i?68:58,i?40:48,0,"#F0C9A4","#1A0E08"));
+  const size=()=>{const W=innerWidth,H=innerHeight,d=Math.min(2,devicePixelRatio||1);cv.width=W*d;cv.height=H*d;e.k=Math.min(W/390,H/600);e.VW=W/e.k;e.VH=H/e.k;e.cx=e.VW/2;e.d=d};size();
+  const key=ev=>{if(ev.key==="Escape"&&!D)hide()},end=()=>{if(done)return;done=true;cancelAnimationFrame(raf);removeEventListener("resize",size);removeEventListener("keydown",key);el.remove();shoRun=null;render()},hide=()=>{arHide=id;end()};addEventListener("resize",size);addEventListener("keydown",key);
+  const head=(a,b)=>{const k=a+"|"+b;if(k!==tx){tx=k;$q(".sh-top").innerHTML=`<span>${esc(a)}</span><b>${esc(b)}</b>`}};
+  foot.addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b)return;if(b.dataset.k)return hide();const R=lobby?.rps;if(D||!R||R.stage!=="match"||R.picks?.[me]||e.sent||rpsBusy)return;e.sent=b.dataset.v;sentAt=performance.now();play("click");rpsAct("pick",b.dataset.v)});
+  const step=t=>{if(done)return;const R=lobby?.rps;if(mode!=="mp"||screen!=="game"||!R||R.id!==id||!["match","done"].includes(R.stage)){end();return}if(T0===null)T0=t;const w=(t-T0)/1000,dt=Math.min(.05,Math.max(0,w-last)),H=R.history||[];last=w;
+    if(!D&&H.length>seen){D=arRound(R,seen);t0=w;cu=arCues(D);ci=vi=0;e.sent=null;e.parts.length=0;e.burst=false}
+    let s=0;if(D){s=w-t0;if(still)s+=D.HIT+D.hd;
+      while(ci<cu.C.length&&cu.C[ci][0]<=s){if(s-cu.C[ci][0]<.3&&!muted&&!sndOff.arena){const a=actx();if(a)try{cu.C[ci][1](a,a.currentTime+.02)}catch{}}ci++}
+      while(vi<cu.V.length&&cu.V[vi][0]<=s){if(s-cu.V[vi][0]<.3)try{navigator.vibrate?.(cu.V[vi][1])}catch{}vi++}
+      if(s>=D.END+(still?1.6:0)){seen++;arSave(R,seen);const fin=R.stage==="done"&&seen>=H.length;D=null;if(fin){arFinal=id;end();shoCheck();return}if(arHide===id&&H.length<=seen){end();return}s=0}}
+    else if(R.stage==="done"){end();return}
+    let ties=0;for(let j=seen-1;j>=0&&!H[j].win;j--)ties++;e.ties=ties;const nm=leaderOf(opp);
+    if(e.sent&&(t-sentAt>6000)&&!R.picks?.[me])e.sent=null;const my=R.picks?.[me]||e.sent;foot.classList.toggle("off",!!D);foot.inert=!!D;if(!D)e.foot=foot.offsetHeight/e.k;row.hidden=!!my;wait.hidden=!my;if(my){const m=`You threw ${my}. Waiting for ${nm}…`;if(wait.textContent!==m)wait.textContent=m}
+    if(D){const b=s<D.at[0]?-1:s<D.at[1]?0:s<D.at[2]?1:s<D.T?2:3,W=D.win?(D.win===me?D.a:D.b):null,L=D.win?(D.win===me?D.b:D.a):null;head(s<D.HIT?(D.mp?"MATCH POINT":`Round ${D.i+1}`):!D.win?(D.ties?"The crowd is losing it":"Nobody scores"):D.win===me?(D.sc[me]?"You win the match":"You take the round"):`${nm} ${D.sc[opp]?"wins the match":"takes the round"}`,s<D.HIT?["GET READY","ROCK…","PAPER…","SCISSORS…","SHOOT!"][b+1]:D.win?`${W} ${AR_VERB[W]} ${L}`.toUpperCase():`${D.a} TIES ${D.a}`.toUpperCase())}
+    else{const c=R.score||{},mp=c[me]===1||c[opp]===1;head(mp?(c[me]===1&&c[opp]===1?"Match point for both of you":c[me]===1?"Match point for you":`Match point for ${nm}`):`Round ${seen+1}. First to 2 wins`,my?"LOCKED IN":ties?"TIE. THROW AGAIN":"CHOOSE YOUR THROW")}
+    try{x.setTransform(e.k*e.d,0,0,e.k*e.d,0,0);x.globalAlpha=1;arDraw(x,e,D,s,still?0:w,dt,R,opp,still)}catch(err){console.error("arena",err);arBad=true;end();return}
+    raf=requestAnimationFrame(step)};
+  shoRun={end,jump(){},arena:true};raf=requestAnimationFrame(step)}
 /* the little gold statue on the map: stands where the loser's capital was, for the rest of the game */
 const statueAt=()=>{const R=mode==="mp"?lobby?.rps:null;return R?.stage==="done"&&R.spot&&S?.regions[R.spot]?R:null};
 const statueSvg=a=>`<svg viewBox="0 0 16 22" ${a} aria-hidden="true"><path d="M3 21.200H13V18.600H11.800V17H4.200V18.600H3Z" fill="#CFC6B8" stroke="#3D3428" stroke-width=".9"/><path d="M5.600 16.800L6 11.600L4.700 9.800L5.400 7.400H9.400L11.300 4.900L11 2.900L12.300 1L14 2.300L13.200 5.600L10.300 10L10.600 16.800H8.700L8.200 12.800L7.700 16.800Z" fill="#F6C935" stroke="#5A3A04" stroke-width=".9" stroke-linejoin="round"/><circle cx="7.300" cy="4.900" r="2.100" fill="#F6C935" stroke="#5A3A04" stroke-width=".9"/></svg>`;
 function statueNote(k){const R=statueAt();if(!R||R.spot!==k)return "";const h=R.history||[],t=h[h.length-1]?.[R.winner];return `<p class="note plq">${statueSvg('width="22" height="30"')}<span><b>${esc(lobby.leaders?.[R.winner]||"The leader")} of ${esc(natOfU(R.winner))}, World Rock Paper Scissors Champion.</b> ${t?`Won it with ${t}. `:""}A gift from the people of ${esc(natOfU(R.loser))}, who had no choice.</span></p>`}
 /* start whichever show this phone hasn't seen, once nothing else is on screen */
-function shoCheck(){const R=mode==="mp"&&screen==="game"&&S?lobby?.rps:null;if(!R||shoRun||fxRun||fxHold||document.hidden||![R.to,R.from].includes(me))return;const k=R.stage==="taunt"&&me===R.to?"t":R.stage==="challenge"&&me===R.from?"g":R.stage==="done"&&R.winner?"s":null;if(!k)return;const id=R.id+k,seen=(lsGet("sov-sho")||"").split(",");if(seen.includes(id))return;lsSet("sov-sho",[...seen.slice(-8),id].filter(Boolean).join(","));({t:shoTaunt,g:shoGlove,s:shoStatue})[k](R)}
+function shoCheck(){const R=mode==="mp"&&screen==="game"&&S?lobby?.rps:null;if(!R||shoRun||fxRun||fxHold||document.hidden||![R.to,R.from].includes(me))return;if(!arBad){const n=(R.history||[]).length,un=n>arSeen(R);if((R.stage==="match"&&(un||arHide!==R.id))||(R.stage==="done"&&un)){shoArena(R);return}}const k=R.stage==="taunt"&&me===R.to?"t":R.stage==="challenge"&&me===R.from?"g":R.stage==="done"&&R.winner?"s":null;if(!k)return;const id=R.id+k,seen=(lsGet("sov-sho")||"").split(",");if(seen.includes(id))return;lsSet("sov-sho",[...seen.slice(-8),id].filter(Boolean).join(","));({t:shoTaunt,g:shoGlove,s:shoStatue})[k](R)}
 setInterval(shoCheck,400);
 
 
@@ -3390,6 +3488,7 @@ app.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el|
     case"startMp":startMp();break;
     case"leaderName":{const v=($("#leaderIn")?.value||"").trim().slice(0,20);if(!v){toast("Type a name first");break}if(!isClean(v.replace(/[^A-Za-z]/g,"|"))){toast("Pick a different name");break}lobbySave(u=>({["leaders."+u]:v}),"Couldn't save the name").then(ok=>{if(ok)toast("Leader name saved")});break}
     case"rpsAct":rpsAct(id,el.dataset.v);break;
+    case"rpsArena":arHide=null;shoCheck();break;
     case"rpsHide":rpsHidden=lobby?.rps?.stage+"|"+lobby?.rps?.id;render();break;
     case"claim":claim(id);break;
     case"tab":tab=id;render();break;
@@ -3449,8 +3548,9 @@ app.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el|
     case"vJoin":voiceJoin();break;
     case"vLeave":voiceLeave();break;
     case"vMute":V.muted=!V.muted;V.stream?.getTracks().forEach(t=>t.enabled=!V.muted);render();break;
-    case"sndClose":sndOpen=false;render();break;
-    case"sndMaster":muted=!muted;lsSet("sov-mute",muted?"1":null);if(!muted)play("turn");render();break;
+    case"sndTest":sndTest();break;
+    case"sndClose":sndOpen=false;sndMsg="";render();break;
+    case"sndMaster":muted=!muted;lsSet("sov-mute",muted?"1":null);sndSession();if(!muted)play("turn");render();break;
     case"sndPlay":{const m=muted,o=sndOff[id];muted=false;sndOff[id]=false;play(id);muted=m;sndOff[id]=o;break}
     case"sndToggle":sndOff[id]=!sndOff[id];lsSet("sov-sndoff",JSON.stringify(sndOff));if(!sndOff[id])play(id);render();break;
     case"focus":addOrder({t:"focus",region:sel});break;
